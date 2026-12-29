@@ -1,6 +1,6 @@
 [package]
 name = "beamng-rls-mechanic-companion"
-version = "1.1.0"
+version = "1.1.1"
 description = "Pendamping tuning offline untuk BeamNG.drive mod RLS & Fuel/Ignition"
 edition = "2021"
 

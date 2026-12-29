@@ -283,7 +283,7 @@ export default function App() {
             <span className="sm:hidden">BeamNG RLS</span>
           </span>
           <span className="hidden md:inline-block font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-zinc-400 whitespace-nowrap">
-            v{APP_VERSION.split('.').slice(0, 2).join('.')}
+            v{APP_VERSION}
           </span>
         </div>
 

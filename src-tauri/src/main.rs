@@ -868,7 +868,26 @@ fn open_external_url(url: String) -> bool {
     }
 }
 
+#[cfg(target_os = "windows")]
+fn clear_stale_webview_sw_cache() {
+    // Membersihkan cache Service Worker PWA lama di WebView2 tanpa menghapus Local Storage
+    // (setup mobil & tuning user tetap aman tersimpan).
+    if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
+        let default_dir = Path::new(&local_app_data)
+            .join("com.beamngrls.mechaniccompanion")
+            .join("EBWebView")
+            .join("Default");
+        let _ = fs::remove_dir_all(default_dir.join("Service Worker"));
+        let _ = fs::remove_dir_all(default_dir.join("Cache"));
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn clear_stale_webview_sw_cache() {}
+
 fn main() {
+    clear_stale_webview_sw_cache();
+
     let udp_state = Arc::new(UdpState::default());
     let udp_state_setup = udp_state.clone();
 

@@ -33,7 +33,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm install --legacy-peer-deps --no-audit --no-fund
 
-      - name: Build web frontend (Vite)
+      - name: Build web frontend (Vite for Tauri)
+        env:
+          TAURI_ENV_PLATFORM: windows
         run: npm run build
 
       - name: Build Tauri Windows Installer (.exe & .msi)
