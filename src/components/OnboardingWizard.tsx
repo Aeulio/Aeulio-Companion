@@ -26,6 +26,7 @@ import {
 } from '../types/tuning';
 import { APP_VERSION } from '../utils/appUpdate';
 import { parseBeamNgPcJson } from '../utils/pcParser';
+import { useI18n } from '../i18n/I18nContext';
 
 interface OnboardingWizardProps {
   initialSetup: VehicleSetup;
@@ -50,11 +51,14 @@ const STEP_TITLES = [
 export function OnboardingWizard({
   initialSetup,
   initialDragBaseline,
-  cancelLabel = 'Kembali ke Garasi',
-  finishLabel = 'Simpan & Buka Proyek',
+  cancelLabel,
+  finishLabel,
   onComplete,
   onCancel,
 }: OnboardingWizardProps) {
+  const { lang, t } = useI18n();
+  const effectiveCancelLabel = cancelLabel ?? t.backToGarage;
+  const effectiveFinishLabel = finishLabel ?? t.wizard.saveOpen;
   const [step, setStep] = useState(0);
   const [carName, setCarName] = useState(initialSetup.carName || 'Hirochi Sunburst');
   const [aspiration, setAspiration] = useState<AspirationType>(initialSetup.aspiration);
@@ -70,7 +74,7 @@ export function OnboardingWizard({
       trapSpeedKmh: 214,
       zeroToHundredSec: 3.18,
       sixtyFtSec: 1.76,
-      notes: 'Baseline awal sebelum tuning',
+      notes: lang === 'en' ? 'Initial baseline before tuning' : 'Baseline awal sebelum tuning',
     }
   );
   const [parsedPc, setParsedPc] = useState<ParsedPcResult | null>(null);
@@ -109,7 +113,7 @@ export function OnboardingWizard({
   const handleFinish = () => {
     onComplete(
       {
-        carName: carName.trim() || 'Setup BeamNG',
+        carName: carName.trim() || (lang === 'en' ? 'BeamNG Setup' : 'Setup BeamNG'),
         aspiration,
         drivetrain,
         goal,
@@ -122,17 +126,14 @@ export function OnboardingWizard({
   };
 
   return (
-    <div className="min-h-screen bg-[#18181b] text-zinc-100 flex flex-col justify-between">
-      <header className="border-b border-zinc-800 px-6 py-4 flex items-center justify-between gap-4">
+    <div className="min-h-screen pitwall-grid text-zinc-100 flex flex-col justify-between">
+      <header className="bg-[#141418]/90 backdrop-blur-md border-b border-zinc-800/90 px-6 py-4 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded bg-orange-500 flex items-center justify-center text-[#18181b] shrink-0">
+          <div className="w-8 h-8 rounded bg-orange-500 flex items-center justify-center text-[#101013] shrink-0 shadow-[0_0_16px_rgba(249,115,22,0.28)]">
             <Gauge className="w-5 h-5" />
           </div>
           <span className="font-display font-bold text-lg tracking-wide text-zinc-100 whitespace-nowrap">
-            BeamNG RLS Mechanic Companion
-          </span>
-          <span className="hidden md:inline-block font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-zinc-400 whitespace-nowrap">
-            v{APP_VERSION}
+            {t.setupWizard}
           </span>
         </div>
         {onCancel && (
@@ -141,7 +142,7 @@ export function OnboardingWizard({
             onClick={onCancel}
             className="text-sm text-zinc-300 hover:text-white px-3 py-1.5 rounded border border-zinc-700 hover:border-zinc-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {cancelLabel}
+            {effectiveCancelLabel}
           </button>
         )}
       </header>
@@ -151,11 +152,10 @@ export function OnboardingWizard({
         <div className="mb-8">
           <div className="flex items-center justify-between text-xs text-zinc-400 mb-3">
             <span className="font-mono tabular-nums">
-              Langkah {step + 1} dari 4 · {STEP_TITLES[step]}
+              {t.wizard.stepOf(step + 1, 4, t.wizard.stepTitles[step])}
             </span>
-            <span>Mode 100% Offline</span>
           </div>
-          <div className="grid grid-cols-4 gap-2" role="tablist" aria-label="Tahap setup mobil">
+          <div className="grid grid-cols-4 gap-2" role="tablist" aria-label={t.setupWizard}>
             {STEP_TITLES.map((title, idx) => (
               <button
                 key={title}
@@ -180,10 +180,10 @@ export function OnboardingWizard({
                       ? 'text-zinc-100 font-medium'
                       : idx < step
                         ? 'text-emerald-400'
-                        : 'text-zinc-500'
+                        : 'text-zinc-400'
                   }`}
                 >
-                  {idx + 1}. {title}
+                  {idx + 1}. {t.wizard.stepTitles[idx]}
                 </span>
               </button>
             ))}
@@ -191,26 +191,26 @@ export function OnboardingWizard({
         </div>
 
         {/* Panel content */}
-        <section className="bg-[#27272a] border border-zinc-700 rounded-lg p-6 md:p-8">
+        <section className="cockpit-card p-6 md:p-8">
           {step === 0 && (
             <div>
               <h1 className="font-display text-2xl md:text-3xl font-bold text-zinc-100 text-balance">
-                Mesin apa yang lagi kamu racik?
+                {t.wizard.step0Title}
               </h1>
               <p className="text-sm text-zinc-300 mt-1.5 max-w-2xl">
-                Pilih jenis mesin & aspirasi supaya Teman Mekanik bisa menghitung target AFR, boost, ignition, dan rasio gigi yang pas.
+                {t.wizard.step0Desc}
               </p>
 
               <div className="mt-5 mb-6 max-w-md">
                 <label htmlFor="car-name-input" className="block text-xs font-medium text-zinc-300 mb-1.5">
-                  Nama Mobil / Proyek (opsional)
+                  {t.wizard.carNameLabel}
                 </label>
                 <input
                   id="car-name-input"
                   type="text"
                   value={carName}
                   onChange={(e) => setCarName(e.target.value)}
-                  placeholder="Contoh: Sunburst Rally, Gavril T-Series"
+                  placeholder={t.wizard.carNamePlaceholder}
                   className="w-full h-10 px-3 rounded bg-[#121215] border border-zinc-700 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-orange-500 outline-none"
                 />
               </div>
@@ -218,6 +218,7 @@ export function OnboardingWizard({
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {ASPIRATION_OPTIONS.map((opt) => {
                   const active = aspiration === opt.id;
+                  const loc = t.aspiration[opt.id];
                   return (
                     <button
                       key={opt.id}
@@ -231,12 +232,12 @@ export function OnboardingWizard({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-display font-semibold text-base">
-                          {opt.label}
+                          {loc?.label ?? opt.label}
                         </span>
                         {active && <Check className="w-4 h-4 text-orange-400 shrink-0" />}
                       </div>
                       <p className="text-xs text-zinc-400 mt-1.5 leading-relaxed">
-                        {opt.desc}
+                        {loc?.desc ?? opt.desc}
                       </p>
                     </button>
                   );
@@ -245,7 +246,7 @@ export function OnboardingWizard({
 
               {aspiration === 'diesel' && (
                 <div className="mt-5 pt-4 border-t border-zinc-700 flex flex-wrap items-center gap-3">
-                  <span className="text-sm text-zinc-300">Konfigurasi Diesel:</span>
+                  <span className="text-sm text-zinc-300">{t.wizard.dieselConfigLabel}</span>
                   <button
                     type="button"
                     onClick={() => setDieselHasTurbo(true)}
@@ -255,7 +256,7 @@ export function OnboardingWizard({
                         : 'bg-[#18181b] border-zinc-700 text-zinc-300 hover:border-zinc-500'
                     }`}
                   >
-                    Turbo Diesel
+                    {t.wizard.turboDiesel}
                   </button>
                   <button
                     type="button"
@@ -266,7 +267,7 @@ export function OnboardingWizard({
                         : 'bg-[#18181b] border-zinc-700 text-zinc-300 hover:border-zinc-500'
                     }`}
                   >
-                    Non-Turbo (Naturally Aspirated)
+                    {t.wizard.naDiesel}
                   </button>
                 </div>
               )}
@@ -276,15 +277,16 @@ export function OnboardingWizard({
           {step === 1 && (
             <div>
               <h1 className="font-display text-2xl md:text-3xl font-bold text-zinc-100">
-                Penggerak rodanya apa?
+                {t.wizard.step1Title}
               </h1>
               <p className="text-sm text-zinc-300 mt-1.5">
-                Drivetrain menentukan aturan keseimbangan tekanan ban, distribusi spring, serta saran traksi saat launch.
+                {t.wizard.step1Desc}
               </p>
 
               <div className="grid md:grid-cols-2 gap-4 mt-6">
                 {DRIVETRAIN_OPTIONS.map((opt) => {
                   const active = drivetrain === opt.id;
+                  const loc = t.drivetrain[opt.id];
                   return (
                     <button
                       key={opt.id}
@@ -298,13 +300,13 @@ export function OnboardingWizard({
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-display font-bold text-xl tracking-wide">
-                          {opt.short}
+                          {loc?.short ?? opt.short}
                         </span>
                         {active && <Check className="w-4 h-4 text-orange-400" />}
                       </div>
-                      <span className="block text-xs text-zinc-300 mt-0.5">{opt.label}</span>
+                      <span className="block text-xs text-zinc-300 mt-0.5">{loc?.label ?? opt.label}</span>
                       <p className="text-xs text-zinc-400 mt-3 leading-relaxed">
-                        {opt.desc}
+                        {loc?.desc ?? opt.desc}
                       </p>
                     </button>
                   );
@@ -316,15 +318,16 @@ export function OnboardingWizard({
           {step === 2 && (
             <div>
               <h1 className="font-display text-2xl md:text-3xl font-bold text-zinc-100">
-                Mobil ini mau dipakai buat apa?
+                {t.wizard.step2Title}
               </h1>
               <p className="text-sm text-zinc-300 mt-1.5">
-                Setiap tujuan punya target spring rate, camber, tekanan ban, dan evaluasi rasio gigi yang berbeda jauh.
+                {t.wizard.step2Desc}
               </p>
 
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-6">
                 {GOAL_OPTIONS.map((opt) => {
                   const active = goal === opt.id;
+                  const loc = t.goal[opt.id];
                   return (
                     <button
                       key={opt.id}
@@ -338,12 +341,12 @@ export function OnboardingWizard({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-display font-semibold text-base">
-                          {opt.label}
+                          {loc?.label ?? opt.label}
                         </span>
                         {active && <Check className="w-4 h-4 text-orange-400 shrink-0" />}
                       </div>
                       <p className="text-xs text-zinc-400 mt-1.5 leading-relaxed">
-                        {opt.desc}
+                        {loc?.desc ?? opt.desc}
                       </p>
                     </button>
                   );
@@ -354,10 +357,10 @@ export function OnboardingWizard({
                 <div className="mt-5 p-4 rounded-md bg-[#18181b] border border-orange-500/40 space-y-3">
                   <div>
                     <h2 className="font-display font-semibold text-sm text-orange-300">
-                      Data Awal Drag Race (Opsional · untuk perbandingan Before / After)
+                      {t.wizard.dragBaselineTitle}
                     </h2>
                     <p className="text-xs text-zinc-400 mt-0.5">
-                      Isi best time mobilmu sekarang biar nanti langsung bisa dibandingkan &amp; dibalapkan di tab Drag Lab.
+                      {t.wizard.dragBaselineDesc}
                     </p>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -450,10 +453,10 @@ export function OnboardingWizard({
           {step === 3 && (
             <div>
               <h1 className="font-display text-2xl md:text-3xl font-bold text-zinc-100">
-                Mau mulai dari sumber data mana?
+                {t.wizard.step3Title}
               </h1>
               <p className="text-sm text-zinc-300 mt-1.5">
-                Kamu bisa langsung geser slider dengan preset default, upload file konfigurasi .pc BeamNG, atau pantau Live UDP Telemetry.
+                {t.wizard.step3Desc}
               </p>
 
               <div className="grid md:grid-cols-3 gap-3 mt-6">
@@ -468,10 +471,10 @@ export function OnboardingWizard({
                 >
                   <Sliders className="w-5 h-5 text-orange-400 mb-2" />
                   <span className="block font-display font-semibold text-base">
-                    Input Manual
+                    {t.wizard.manualTitle}
                   </span>
                   <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
-                    Mulai pakai angka preset optimal sesuai build yang baru kamu pilih.
+                    {t.wizard.manualDesc}
                   </p>
                 </button>
 
@@ -486,10 +489,10 @@ export function OnboardingWizard({
                 >
                   <FileJson className="w-5 h-5 text-orange-400 mb-2" />
                   <span className="block font-display font-semibold text-base">
-                    Import File .pc BeamNG
+                    {t.wizard.importTitle}
                   </span>
                   <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
-                    Drag-and-drop JSON .pc untuk langsung isi spring, camber, tekanan ban, dan gigi.
+                    {t.wizard.importDesc}
                   </p>
                 </button>
 
@@ -504,10 +507,10 @@ export function OnboardingWizard({
                 >
                   <Radio className="w-5 h-5 text-emerald-400 mb-2" />
                   <span className="block font-display font-semibold text-base">
-                    Live UDP Telemetry
+                    {t.wizard.udpTitle}
                   </span>
                   <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
-                    Langsung buka tab monitor OBD Scanner & Auto-Tune Live via UDP BeamNG.
+                    {t.wizard.udpDesc}
                   </p>
                 </button>
               </div>
@@ -538,7 +541,9 @@ export function OnboardingWizard({
                   />
                   <Upload className="w-6 h-6 text-zinc-400 mx-auto mb-2" />
                   <p className="text-sm text-zinc-200">
-                    Tarik & lepas file <span className="font-mono text-orange-400">.pc</span> di sini, atau
+                    {t.wizard.dropPrefix}
+                    <span className="font-mono text-orange-400">.pc</span>
+                    {t.wizard.dropSuffix}
                   </p>
                   <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                     <button
@@ -546,14 +551,14 @@ export function OnboardingWizard({
                       onClick={() => fileInputRef.current?.click()}
                       className="px-3.5 py-2 text-xs font-medium rounded bg-orange-500 text-[#18181b] hover:bg-orange-400 transition-colors cursor-pointer"
                     >
-                      Pilih File .pc / JSON
+                      {t.wizard.pickFileBtn}
                     </button>
                     <button
                       type="button"
                       onClick={handleUseSamplePc}
                       className="px-3.5 py-2 text-xs font-medium rounded border border-zinc-600 text-zinc-200 hover:border-zinc-400 transition-colors cursor-pointer"
                     >
-                      Coba File Contoh (.pc)
+                      {t.wizard.trySampleBtn}
                     </button>
                   </div>
 
@@ -561,7 +566,7 @@ export function OnboardingWizard({
                     <div className="mt-4 text-left text-xs bg-[#121215] border border-zinc-700 rounded p-3">
                       {parsedPc.success ? (
                         <p className="text-emerald-400">
-                          Berhasil membaca {parsedPc.fileName}: {parsedPc.matchedFields.length} parameter tuning siap diisi otomatis.
+                          {t.wizard.parsedOk(parsedPc.fileName, parsedPc.matchedFields.length)}
                         </p>
                       ) : (
                         <p className="text-red-400">{parsedPc.error}</p>
@@ -582,12 +587,12 @@ export function OnboardingWizard({
               className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded border border-zinc-600 text-zinc-200 hover:border-zinc-400 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
-              Sebelumnya
+              {t.wizard.previous}
             </button>
 
             <div className="text-xs text-zinc-400 hidden sm:block font-mono">
               {aspiration.toUpperCase()} · {drivetrain.toUpperCase()} ·{' '}
-              {GOAL_OPTIONS.find((g) => g.id === goal)?.short}
+              {t.goal[goal]?.short ?? GOAL_OPTIONS.find((g) => g.id === goal)?.short}
             </div>
 
             {step < 3 ? (
@@ -596,7 +601,7 @@ export function OnboardingWizard({
                 onClick={() => setStep((s) => Math.min(3, s + 1))}
                 className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded bg-orange-500 text-[#18181b] hover:bg-orange-400 transition-colors cursor-pointer"
               >
-                Lanjut
+                {t.wizard.next}
                 <ArrowRight className="w-4 h-4" />
               </button>
             ) : (
@@ -605,7 +610,7 @@ export function OnboardingWizard({
                 onClick={handleFinish}
                 className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded bg-orange-500 text-[#18181b] hover:bg-orange-400 transition-colors cursor-pointer"
               >
-                {finishLabel}
+                {effectiveFinishLabel}
                 <ArrowRight className="w-4 h-4" />
               </button>
             )}

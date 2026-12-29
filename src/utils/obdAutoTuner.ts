@@ -41,8 +41,8 @@ export interface ObdSnapshot {
   };
 }
 
-function fmt(val: number, decimals = 0): string {
-  return val.toLocaleString('id-ID', {
+function fmt(val: number, decimals = 0, lang: 'en' | 'id' = 'id'): string {
+  return val.toLocaleString(lang === 'en' ? 'en-US' : 'id-ID', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });
@@ -59,8 +59,10 @@ function roundTo(v: number, step: number): number {
 export function buildObdSnapshot(
   packet: TelemetryPacket,
   setup: VehicleSetup,
-  tune: TuningState
+  tune: TuningState,
+  lang: 'en' | 'id' = 'id'
 ): ObdSnapshot {
+  const en = lang === 'en';
   const isEv = setup.aspiration === 'ev';
   const isBoosted =
     setup.aspiration === 'turbo' ||
@@ -69,7 +71,7 @@ export function buildObdSnapshot(
 
   const isConnected =
     packet.source === 'extended' || packet.source === 'outgauge' || packet.source === 'demo';
-  const vehicleName = packet.vehicleName || setup.carName || 'Kendaraan BeamNG';
+  const vehicleName = packet.vehicleName || setup.carName || (en ? 'BeamNG Vehicle' : 'Kendaraan BeamNG');
   const engineRunning = packet.engineRunning ?? packet.rpm > 350;
   const engineLoadPct = Math.round(
     clamp(
@@ -123,7 +125,7 @@ export function buildObdSnapshot(
     {
       label: 'Forced induction',
       value: boostNearCut
-        ? 'Mepet Boost Cut'
+        ? (en ? 'Near Boost Cut' : 'Mepet Boost Cut')
         : packet.diagnostics?.forcedInduction ?? (isBoosted ? 'Normal' : 'N/A (NA)'),
       status: boostNearCut ? 'critical' : isBoosted ? 'normal' : 'neutral',
     },
@@ -204,11 +206,11 @@ export function buildObdSnapshot(
     },
     {
       label: 'Target idle speed',
-      value: `${fmt(packet.engineSpec?.targetIdleRpm ?? (setup.aspiration === 'diesel' ? 680 : 750))} rpm`,
+      value: `${fmt(packet.engineSpec?.targetIdleRpm ?? (setup.aspiration === 'diesel' ? 680 : 750), 0, lang)} rpm`,
     },
     {
       label: 'Rev limiter',
-      value: `${fmt(packet.engineSpec?.revLimiterRpm ?? tune.engine.rpmLimit)} rpm`,
+      value: `${fmt(packet.engineSpec?.revLimiterRpm ?? tune.engine.rpmLimit, 0, lang)} rpm`,
     },
     {
       label: 'Limiter strategy',
@@ -304,7 +306,7 @@ export function buildObdSnapshot(
         : packet.source === 'outgauge'
           ? 'CONNECTED (OutGauge)'
           : packet.source === 'demo'
-            ? 'SIMULASI UJI'
+            ? (en ? 'DEMO SIMULATION' : 'SIMULASI UJI')
             : 'WAITING',
     isConnected,
     ignitionLabel: engineRunning ? 'Engine running' : 'Standby / Off',
@@ -333,9 +335,12 @@ export function evaluateLiveAutoTune(
   tune: TuningState,
   lastAppliedByRule: Record<string, number>,
   nowMs = Date.now(),
-  cooldownMs = 7000
+  cooldownMs = 7000,
+  lang: 'en' | 'id' = 'id'
 ): AutoTuneEvent | null {
   if (packet.source === 'idle' || !packet.source) return null;
+  const en = lang === 'en';
+  const f = (v: number, d = 0) => fmt(v, d, lang);
 
   const canRun = (ruleKey: string) =>
     nowMs - (lastAppliedByRule[ruleKey] ?? 0) >= cooldownMs;
@@ -365,8 +370,8 @@ export function evaluateLiveAutoTune(
         undoSus.springFront = sus.springFront;
         undoSus.bumpFront = sus.bumpFront;
         changes.push(
-          { label: 'Spring Depan', fromText: `${fmt(sus.springFront)} N/m`, toText: `${fmt(nextSf)} N/m` },
-          { label: 'Bump Depan', fromText: `${fmt(sus.bumpFront)} N/m/s`, toText: `${fmt(nextBf)} N/m/s` }
+          { label: en ? 'Front Spring' : 'Spring Depan', fromText: `${f(sus.springFront)} N/m`, toText: `${f(nextSf)} N/m` },
+          { label: en ? 'Front Bump' : 'Bump Depan', fromText: `${f(sus.bumpFront)} N/m/s`, toText: `${f(nextBf)} N/m/s` }
         );
       }
       if (rearHit && sus.springRear < bands.springRear.max * 0.92) {
@@ -377,18 +382,24 @@ export function evaluateLiveAutoTune(
         undoSus.springRear = sus.springRear;
         undoSus.bumpRear = sus.bumpRear;
         changes.push(
-          { label: 'Spring Belakang', fromText: `${fmt(sus.springRear)} N/m`, toText: `${fmt(nextSr)} N/m` },
-          { label: 'Bump Belakang', fromText: `${fmt(sus.bumpRear)} N/m/s`, toText: `${fmt(nextBr)} N/m/s` }
+          { label: en ? 'Rear Spring' : 'Spring Belakang', fromText: `${f(sus.springRear)} N/m`, toText: `${f(nextSr)} N/m` },
+          { label: en ? 'Rear Bump' : 'Bump Belakang', fromText: `${f(sus.bumpRear)} N/m/s`, toText: `${f(nextBr)} N/m/s` }
         );
       }
 
       if (changes.length > 0) {
-        const pos = frontHit && rearHit ? 'depan-belakang' : frontHit ? 'depan' : 'belakang';
+        const pos = en
+          ? (frontHit && rearHit ? 'front & rear' : frontHit ? 'front' : 'rear')
+          : (frontHit && rearHit ? 'depan-belakang' : frontHit ? 'depan' : 'belakang');
         return {
           id: `at-${nowMs}-bottom`,
           ruleKey: 'auto-bottom-out',
-          title: `Suspensi ${pos} mentok — otomatis dikencengin`,
-          message: `Wah, kebaca live suspensi ${pos} hampir mentok bump stop nih! Udah aku settingin spring & bump-nya lebih kokoh di app biar nggak jeduk lagi. Tinggal kamu input angkanya ke BeamNG ya.`,
+          title: en
+            ? `Suspension bottoming (${pos}) — stiffened automatically`
+            : `Suspensi ${pos} mentok — otomatis dikencengin`,
+          message: en
+            ? `Live sensors caught the ${pos} suspension hitting the bump stops. I raised spring and bump damping so it stops slamming over bumps. Copy the updated values into BeamNG.`
+            : `Wah, kebaca live suspensi ${pos} hampir mentok bump stop nih! Udah aku settingin spring & bump-nya lebih kokoh di app biar nggak jeduk lagi. Tinggal kamu input angkanya ke BeamNG ya.`,
           changes,
           patch: { suspension: nextPatchSus },
           undoPatch: { suspension: undoSus },
@@ -412,12 +423,16 @@ export function evaluateLiveAutoTune(
         return {
           id: `at-${nowMs}-soften`,
           ruleKey: 'auto-soften-susp',
-          title: 'Suspensi kurang lembut — otomatis diempukin',
-          message: `Dari bacaan sensor shock live, suspensimu kerasa kurang lembut & gampang mental nih! Udah aku settingin spring & bump-nya biar lebih empuk dan ban tetap nempel. Tinggal kamu salin angkanya ke settingan BeamNG ya.`,
+          title: en
+            ? 'Suspension too stiff — softened automatically'
+            : 'Suspensi kurang lembut — otomatis diempukin',
+          message: en
+            ? 'Shock velocity spiked with minimal travel, meaning the springs feel overly stiff and bouncy. I softened spring and bump rates so the tires stay planted.'
+            : `Dari bacaan sensor shock live, suspensimu kerasa kurang lembut & gampang mental nih! Udah aku settingin spring & bump-nya biar lebih empuk dan ban tetap nempel. Tinggal kamu salin angkanya ke settingan BeamNG ya.`,
           changes: [
-            { label: 'Spring Depan', fromText: `${fmt(sus.springFront)} N/m`, toText: `${fmt(nextSf)} N/m` },
-            { label: 'Spring Belakang', fromText: `${fmt(sus.springRear)} N/m`, toText: `${fmt(nextSr)} N/m` },
-            { label: 'Bump Depan', fromText: `${fmt(sus.bumpFront)} N/m/s`, toText: `${fmt(nextBf)} N/m/s` },
+            { label: en ? 'Front Spring' : 'Spring Depan', fromText: `${f(sus.springFront)} N/m`, toText: `${f(nextSf)} N/m` },
+            { label: en ? 'Rear Spring' : 'Spring Belakang', fromText: `${f(sus.springRear)} N/m`, toText: `${f(nextSr)} N/m` },
+            { label: en ? 'Front Bump' : 'Bump Depan', fromText: `${f(sus.bumpFront)} N/m/s`, toText: `${f(nextBf)} N/m/s` },
           ],
           patch: { suspension: { springFront: nextSf, springRear: nextSr, bumpFront: nextBf } },
           undoPatch: { suspension: { springFront: sus.springFront, springRear: sus.springRear, bumpFront: sus.bumpFront } },
@@ -440,11 +455,15 @@ export function evaluateLiveAutoTune(
       return {
         id: `at-${nowMs}-roll`,
         ruleKey: 'auto-roll',
-        title: `Limbung (${Math.abs(packet.rollDeg).toFixed(1)}°) — anti-roll disesuaikan`,
-        message: `Pas nikung barusan bodi kebaca miring ${Math.abs(packet.rollDeg).toFixed(1)}° nih! Udah aku kencengin spring & rebound depan sedikit biar lebih anteng & satset. Tinggal kamu input ke BeamNG ya.`,
+        title: en
+          ? `Body roll (${Math.abs(packet.rollDeg).toFixed(1)}°) — roll support tightened`
+          : `Limbung (${Math.abs(packet.rollDeg).toFixed(1)}°) — anti-roll disesuaikan`,
+        message: en
+          ? `Cornering roll hit ${Math.abs(packet.rollDeg).toFixed(1)}°. I bumped front spring and rebound slightly so the car settles quicker mid-corner.`
+          : `Pas nikung barusan bodi kebaca miring ${Math.abs(packet.rollDeg).toFixed(1)}° nih! Udah aku kencengin spring & rebound depan sedikit biar lebih anteng & satset. Tinggal kamu input ke BeamNG ya.`,
         changes: [
-          { label: 'Spring Depan', fromText: `${fmt(sus.springFront)} N/m`, toText: `${fmt(nextSf)} N/m` },
-          { label: 'Rebound Depan', fromText: `${fmt(sus.reboundFront)} N/m/s`, toText: `${fmt(nextRf)} N/m/s` },
+          { label: en ? 'Front Spring' : 'Spring Depan', fromText: `${f(sus.springFront)} N/m`, toText: `${f(nextSf)} N/m` },
+          { label: en ? 'Front Rebound' : 'Rebound Depan', fromText: `${f(sus.reboundFront)} N/m/s`, toText: `${f(nextRf)} N/m/s` },
         ],
         patch: { suspension: { springFront: nextSf, reboundFront: nextRf } },
         undoPatch: { suspension: { springFront: sus.springFront, reboundFront: sus.reboundFront } },
@@ -469,8 +488,12 @@ export function evaluateLiveAutoTune(
       return {
         id: `at-${nowMs}-afr`,
         ruleKey: 'auto-afr-lean',
-        title: 'AFR kurus saat boost — bahan bakar ditebalin',
-        message: `Eh, AFR live kebaca agak kering (${packet.afr.toFixed(1)}) pas boost +${packet.boostBar.toFixed(2)} Bar! Biar mesin aman dari knocking, udah aku tebelin Target AFR & mundurin sedikit timing. Tinggal input di ECU/RLS kamu ya.`,
+        title: en
+          ? 'Lean AFR under boost — fuel enriched'
+          : 'AFR kurus saat boost — bahan bakar ditebalin',
+        message: en
+          ? `Live AFR read lean (${packet.afr.toFixed(1)}) at +${packet.boostBar.toFixed(2)} Bar boost. I enriched Target AFR and pulled a bit of timing to help prevent knock.`
+          : `Eh, AFR live kebaca agak kering (${packet.afr.toFixed(1)}) pas boost +${packet.boostBar.toFixed(2)} Bar! Biar mesin aman dari knocking, udah aku tebelin Target AFR & mundurin sedikit timing. Tinggal input di ECU/RLS kamu ya.`,
         changes: [
           { label: 'Target AFR', fromText: `${eng.targetAfr.toFixed(1)}`, toText: `${nextAfr.toFixed(1)}` },
           { label: 'Ignition Timing', fromText: `${eng.ignitionTimingDeg.toFixed(1)}°`, toText: `${nextTiming.toFixed(1)}°` },
@@ -493,8 +516,12 @@ export function evaluateLiveAutoTune(
     return {
       id: `at-${nowMs}-cut`,
       ruleKey: 'auto-boost-cut',
-      title: 'Boost mepet limit — Boost Cut dilonggarin',
-      message: `Boost live (+${packet.boostBar.toFixed(2)} Bar) hampir nyentuh Boost Cut (${eng.boostCutBar.toFixed(2)} Bar) nih! Udah aku naikin tipis batas amannya biar nggak fuel cut nyendat-nyendat.`,
+      title: en
+        ? 'Boost near limit — Boost Cut raised'
+        : 'Boost mepet limit — Boost Cut dilonggarin',
+      message: en
+        ? `Live boost (+${packet.boostBar.toFixed(2)} Bar) almost tripped Boost Cut (${eng.boostCutBar.toFixed(2)} Bar). I gave it a small safety margin so it stops fuel-cutting.`
+        : `Boost live (+${packet.boostBar.toFixed(2)} Bar) hampir nyentuh Boost Cut (${eng.boostCutBar.toFixed(2)} Bar) nih! Udah aku naikin tipis batas amannya biar nggak fuel cut nyendat-nyendat.`,
       changes: [
         { label: 'Boost Cut', fromText: `${eng.boostCutBar.toFixed(2)} Bar`, toText: `${nextCut.toFixed(2)} Bar` },
       ],
@@ -513,20 +540,24 @@ export function evaluateLiveAutoTune(
       const undoPatch: PartialTuningPatch = { suspension: { tirePressureRear: sus.tirePressureRear } };
       const patch: PartialTuningPatch = { suspension: { tirePressureRear: nextPr } };
       const changes: AutoTuneChangeItem[] = [
-        { label: 'PSI Ban Belakang', fromText: `${sus.tirePressureRear.toFixed(1)} PSI`, toText: `${nextPr.toFixed(1)} PSI` },
+        { label: en ? 'Rear Tire PSI' : 'PSI Ban Belakang', fromText: `${sus.tirePressureRear.toFixed(1)} PSI`, toText: `${nextPr.toFixed(1)} PSI` },
       ];
       if (isBoosted && eng.boostByGear[0] > 0.6) {
         const nextB0 = Number(clamp(eng.boostByGear[0] * 0.9, 0.5, 3.2).toFixed(2));
         patch.engine = { boostByGear: eng.boostByGear.map((b, i) => (i === 0 ? nextB0 : b)) };
         undoPatch.engine = { boostByGear: [...eng.boostByGear] };
-        changes.push({ label: 'Boost Gigi 1', fromText: `${eng.boostByGear[0].toFixed(2)} Bar`, toText: `${nextB0.toFixed(2)} Bar` });
+        changes.push({ label: en ? 'Gear 1 Boost' : 'Boost Gigi 1', fromText: `${eng.boostByGear[0].toFixed(2)} Bar`, toText: `${nextB0.toFixed(2)} Bar` });
       }
       if (nextPr !== sus.tirePressureRear) {
         return {
           id: `at-${nowMs}-slip-r`,
           ruleKey: 'auto-slip',
-          title: 'Ban belakang selip — grip ditambah',
-          message: `Kebaca ban belakang selip ${Math.round(rearSlip * 100)}% pas gas dalem! Udah aku turunin sedikit PSI belakang${patch.engine ? ' & jinakkin boost gigi 1' : ''} biar tenaga langsung nempel aspal.`,
+          title: en
+            ? 'Rear wheelspin — added grip'
+            : 'Ban belakang selip — grip ditambah',
+          message: en
+            ? `Rear tires hit ${Math.round(rearSlip * 100)}% slip at throttle. I dropped rear PSI${patch.engine ? ' and trimmed 1st-gear boost' : ''} so power hooks up cleanly.`
+            : `Kebaca ban belakang selip ${Math.round(rearSlip * 100)}% pas gas dalem! Udah aku turunin sedikit PSI belakang${patch.engine ? ' & jinakkin boost gigi 1' : ''} biar tenaga langsung nempel aspal.`,
           changes,
           patch,
           undoPatch,
@@ -539,10 +570,14 @@ export function evaluateLiveAutoTune(
         return {
           id: `at-${nowMs}-slip-f`,
           ruleKey: 'auto-slip',
-          title: 'Ban depan selip — PSI diturunin dikit',
-          message: `Ban depan kebaca selip ${Math.round(frontSlip * 100)}% nih! Udah aku turunin tekanan ban depan sedikit biar tapak karet lebih gigit saat narik.`,
+          title: en
+            ? 'Front wheelspin — lowered front PSI'
+            : 'Ban depan selip — PSI diturunin dikit',
+          message: en
+            ? `Front tires hit ${Math.round(frontSlip * 100)}% slip. I dropped front tire pressure slightly for better traction under power.`
+            : `Ban depan kebaca selip ${Math.round(frontSlip * 100)}% nih! Udah aku turunin tekanan ban depan sedikit biar tapak karet lebih gigit saat narik.`,
           changes: [
-            { label: 'PSI Ban Depan', fromText: `${sus.tirePressureFront.toFixed(1)} PSI`, toText: `${nextPf.toFixed(1)} PSI` },
+            { label: en ? 'Front Tire PSI' : 'PSI Ban Depan', fromText: `${sus.tirePressureFront.toFixed(1)} PSI`, toText: `${nextPf.toFixed(1)} PSI` },
           ],
           patch: { suspension: { tirePressureFront: nextPf } },
           undoPatch: { suspension: { tirePressureFront: sus.tirePressureFront } },

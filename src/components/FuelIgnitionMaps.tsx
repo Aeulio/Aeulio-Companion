@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Flame, Gauge, RotateCcw, Zap } from 'lucide-react';
 import { EngineTune, VehicleSetup } from '../types/tuning';
+import { useI18n } from '../i18n/I18nContext';
 
 interface FuelIgnitionMapsProps {
   setup: VehicleSetup;
@@ -52,6 +53,9 @@ export function FuelIgnitionMaps({
   gearCount,
   onChange,
 }: FuelIgnitionMapsProps) {
+  const { lang } = useI18n();
+  const en = lang === 'en';
+  const locale = en ? 'en-US' : 'id-ID';
   const isDiesel = setup.aspiration === 'diesel';
   const isBoosted =
     setup.aspiration === 'turbo' ||
@@ -181,7 +185,7 @@ export function FuelIgnitionMaps({
             <button
               type="button"
               onClick={() => setCellOffsets({})}
-              title="Reset koreksi sel manual"
+              title={en ? 'Reset manual cell edits' : 'Reset koreksi sel manual'}
               className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] rounded border border-zinc-700 text-zinc-300 hover:border-orange-500 cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" />
@@ -196,29 +200,34 @@ export function FuelIgnitionMaps({
         <div className="space-y-2.5">
           <div className="text-[11px] text-zinc-400 flex flex-wrap items-center justify-between gap-2">
             <span>
-              Sel terpilih:{' '}
+              {en ? 'Selected cell:' : 'Sel terpilih:'}{' '}
               <strong className="font-mono text-orange-300">
-                {rpmCols[selectedCell.col].toLocaleString('id-ID')} RPM · {LOAD_ROWS[selectedCell.row]}% load
+                {rpmCols[selectedCell.col].toLocaleString(locale)} RPM · {LOAD_ROWS[selectedCell.row]}% load
               </strong>
-              {' '}(klik sel lalu tekan − / + untuk koreksi manual)
+              {' '}
+              {en
+                ? '(click a cell, then press − / + to fine-tune)'
+                : '(klik sel lalu tekan − / + untuk koreksi manual)'}
             </span>
             <span className="font-mono text-zinc-500">
               {subTab === 'afr'
                 ? `Target WOT: ${values.targetAfr.toFixed(2)} AFR (stock ${stockWotAfr.toFixed(2)})`
-                : `Offset Timing: ${timingOffset >= 0 ? '+' : ''}${timingOffset.toFixed(1)}° dari stock`}
+                : (en
+                    ? `Timing offset: ${timingOffset >= 0 ? '+' : ''}${timingOffset.toFixed(1)}° vs stock`
+                    : `Offset Timing: ${timingOffset >= 0 ? '+' : ''}${timingOffset.toFixed(1)}° dari stock`)}
             </span>
           </div>
 
-          <div className="overflow-x-auto border border-zinc-700 rounded-md bg-[#121215]">
+          <div className="overflow-x-auto border border-zinc-800 rounded-md bg-[#0c0c0f]">
             <table className="w-full text-[11px] font-mono tabular-nums border-collapse">
               <thead>
-                <tr className="bg-[#18181b] text-zinc-400 border-b border-zinc-700">
-                  <th className="py-2 px-2 text-left whitespace-nowrap sticky left-0 bg-[#18181b] border-r border-zinc-700">
+                <tr className="bg-[#141418] text-zinc-400 border-b border-zinc-800">
+                  <th className="py-2 px-2 text-left whitespace-nowrap sticky left-0 bg-[#141418] border-r border-zinc-800">
                     Load / rpm
                   </th>
                   {rpmCols.map((rpm) => (
                     <th key={rpm} className="py-2 px-1.5 text-center whitespace-nowrap min-w-[54px]">
-                      {rpm.toLocaleString('id-ID')}
+                      {rpm.toLocaleString(locale)}
                     </th>
                   ))}
                 </tr>
@@ -299,7 +308,9 @@ export function FuelIgnitionMaps({
           <div className="flex flex-wrap items-center gap-4 text-[11px] text-zinc-400">
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-sm bg-sky-700/80" />
-              {subTab === 'afr' ? 'Lebih kaya (rich) dari stock' : 'Less advance (mundur)'}
+              {subTab === 'afr'
+                ? (en ? 'Richer than stock' : 'Lebih kaya (rich) dari stock')
+                : (en ? 'Less advance (retarded)' : 'Less advance (mundur)')}
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-sm bg-zinc-700" />
@@ -307,7 +318,9 @@ export function FuelIgnitionMaps({
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-sm bg-orange-700/80" />
-              {subTab === 'afr' ? 'Lebih kering (lean) dari stock' : 'More advance (maju)'}
+              {subTab === 'afr'
+                ? (en ? 'Leaner than stock' : 'Lebih kering (lean) dari stock')
+                : (en ? 'More advance' : 'More advance (maju)')}
             </span>
           </div>
         </div>
@@ -355,14 +368,18 @@ export function FuelIgnitionMaps({
 
           {!isBoosted && !values.boostOverride ? (
             <p className="text-xs text-zinc-400">
-              Mobil disetel sebagai NA. Aktifkan <span className="text-orange-400">Overhaul boost override</span> kalau mau mengatur kurva boost per gigi / RPM.
+              {en ? (
+                <>This car is set as NA. Enable <span className="text-orange-400">Overhaul boost override</span> to edit boost-by-gear or RPM curves.</>
+              ) : (
+                <>Mobil disetel sebagai NA. Aktifkan <span className="text-orange-400">Overhaul boost override</span> kalau mau mengatur kurva boost per gigi / RPM.</>
+              )}
             </p>
           ) : values.boostControlMode === 'rpm_map' ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
               {rpmBoostPoints.map((pt, idx) => (
                 <div key={pt.rpm} className="bg-[#18181b] border border-zinc-700 rounded p-2.5 space-y-1.5">
                   <span className="text-[11px] font-mono text-zinc-400 block">
-                    {pt.rpm.toLocaleString('id-ID')} RPM
+                    {pt.rpm.toLocaleString(locale)} RPM
                   </span>
                   <input
                     type="number"

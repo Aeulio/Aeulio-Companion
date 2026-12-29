@@ -22,6 +22,7 @@ import {
   estimateDragAfterMetrics,
   sampleDragRunAtTime,
 } from '../utils/dragBenchmark';
+import { useI18n } from '../i18n/I18nContext';
 
 interface DragCompareTabProps {
   setup: VehicleSetup;
@@ -109,9 +110,11 @@ export function DragCompareTab({
   dragLab,
   onChangeDragLab,
 }: DragCompareTabProps) {
+  const { lang } = useI18n();
+  const en = lang === 'en';
   const estimate = useMemo(
-    () => estimateDragAfterMetrics(dragLab.baseline, setup, tune, adviceList),
-    [dragLab.baseline, setup, tune, adviceList]
+    () => estimateDragAfterMetrics(dragLab.baseline, setup, tune, adviceList, lang),
+    [dragLab.baseline, setup, tune, adviceList, lang]
   );
 
   const selectedRun = useMemo(
@@ -128,7 +131,7 @@ export function DragCompareTab({
   const afterLabel =
     activeCompareMode === 'manual_run' && selectedRun
       ? selectedRun.label
-      : 'Prediksi Setup Saat Ini';
+      : (en ? 'Current Setup Estimate' : 'Prediksi Setup Saat Ini');
 
   const deltaEt = Number((afterMetrics.quarterMileSec - dragLab.baseline.quarterMileSec).toFixed(3));
   const deltaSixty = Number((afterMetrics.sixtyFtSec - dragLab.baseline.sixtyFtSec).toFixed(3));
@@ -278,27 +281,29 @@ export function DragCompareTab({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-700">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-800">
         <div>
-          <h2 className="font-display text-xl font-bold text-zinc-100">
-            Drag Lab & Perbandingan Before / After
+          <h2 className="font-display text-xl font-bold text-zinc-50">
+            {en ? 'Drag Lab · Before vs After' : 'Drag Lab & Perbandingan Before / After'}
           </h2>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Masukkan best time 1/4 mile awal, lalu bandingkan langsung lewat animasi balap lintasan dengan prediksi setup atau hasil run aslimu di BeamNG.
+            {en
+              ? 'Enter your baseline 1/4-mile time, then run a side-by-side launch against the current setup estimate or your logged BeamNG runs.'
+              : 'Masukkan best time 1/4 mile awal, lalu bandingkan langsung lewat animasi balap lintasan dengan prediksi setup atau hasil run aslimu di BeamNG.'}
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-[#121215] border border-zinc-700 rounded">
+        <div className="flex items-center gap-1 p-1 bg-[#0c0c0f] border border-zinc-800 rounded">
           <button
             type="button"
             onClick={() => onChangeDragLab({ ...dragLab, compareMode: 'estimated' })}
             className={`px-3 py-1.5 text-xs font-medium rounded transition-colors cursor-pointer whitespace-nowrap ${
               activeCompareMode === 'estimated'
-                ? 'bg-orange-500 text-[#18181b] font-semibold'
+                ? 'bg-orange-500 text-[#101013] font-semibold'
                 : 'text-zinc-300 hover:text-white'
             }`}
           >
-            Prediksi Setup
+            {en ? 'Setup Estimate' : 'Prediksi Setup'}
           </button>
           <button
             type="button"
@@ -306,21 +311,21 @@ export function DragCompareTab({
             onClick={() => onChangeDragLab({ ...dragLab, compareMode: 'manual_run' })}
             className={`px-3 py-1.5 text-xs font-medium rounded transition-colors cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed ${
               activeCompareMode === 'manual_run'
-                ? 'bg-orange-500 text-[#18181b] font-semibold'
+                ? 'bg-orange-500 text-[#101013] font-semibold'
                 : 'text-zinc-300 hover:text-white'
             }`}
           >
-            Run Real ({dragLab.runs.length})
+            {en ? `Logged Runs (${dragLab.runs.length})` : `Run Real (${dragLab.runs.length})`}
           </button>
         </div>
       </div>
 
       {/* Animated Drag Strip Replay */}
-      <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5 space-y-4">
+      <section className="cockpit-card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Christmas Tree Lights */}
           <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1.5 bg-[#121215] border border-zinc-700 rounded px-2.5 py-1.5" aria-label="Lampu start Christmas Tree">
+            <div className="flex items-center gap-1.5 bg-[#0c0c0f] border border-zinc-800 rounded px-2.5 py-1.5" aria-label={en ? 'Christmas Tree start lights' : 'Lampu start Christmas Tree'}>
               <span className={`w-2.5 h-2.5 rounded-full transition-colors ${stageLight >= 1 ? 'bg-amber-400 shadow-[0_0_8px_#fbbf24]' : 'bg-zinc-700'}`} />
               <span className={`w-2.5 h-2.5 rounded-full transition-colors ${stageLight >= 2 ? 'bg-amber-400 shadow-[0_0_8px_#fbbf24]' : 'bg-zinc-700'}`} />
               <span className={`w-2.5 h-2.5 rounded-full transition-colors ${stageLight >= 3 ? 'bg-amber-400 shadow-[0_0_8px_#fbbf24]' : 'bg-zinc-700'}`} />
@@ -331,12 +336,12 @@ export function DragCompareTab({
                 {phase === 'staging'
                   ? 'Staging...'
                   : phase === 'racing'
-                    ? 'Balap berlangsung'
+                    ? (en ? 'Run in progress' : 'Balap berlangsung')
                     : phase === 'finished'
-                      ? 'Selesai (Finish)'
-                      : 'Siap Start'}
+                      ? (en ? 'Finished' : 'Selesai (Finish)')
+                      : (en ? 'Ready to launch' : 'Siap Start')}
               </span>
-              <span className="text-zinc-100 font-bold text-sm">
+              <span className="text-zinc-50 font-bold text-sm">
                 ET {elapsedSec.toFixed(3)} s
               </span>
             </div>
@@ -346,24 +351,24 @@ export function DragCompareTab({
             <button
               type="button"
               onClick={resetRace}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded border border-zinc-600 text-zinc-200 hover:border-zinc-400 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded border border-zinc-700 bg-[#141418] text-zinc-200 hover:border-zinc-500 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              Ulangi
+              {en ? 'Reset' : 'Ulangi'}
             </button>
             <button
               type="button"
               onClick={startRace}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded bg-orange-500 text-[#18181b] hover:bg-orange-400 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded bg-orange-500 text-[#101013] hover:bg-orange-400 transition-colors cursor-pointer"
             >
               <Play className="w-3.5 h-3.5" />
-              Start Balap Before vs After
+              {en ? 'Launch Before vs After' : 'Start Balap Before vs After'}
             </button>
           </div>
         </div>
 
         {/* Asphalt Drag Strip */}
-        <div className="relative bg-[#121215] border border-zinc-700 rounded-md p-4 overflow-hidden space-y-5">
+        <div className="cockpit-well relative p-4 overflow-hidden space-y-5">
           {/* Distance markers */}
           <div className="relative h-4 text-[10px] font-mono text-zinc-500 border-b border-zinc-800">
             <span className="absolute left-0">START</span>
@@ -452,10 +457,14 @@ export function DragCompareTab({
               <span className="inline-flex items-center gap-2 font-semibold">
                 <Flag className="w-4 h-4" />
                 {tied
-                  ? 'Seri! Waktu Before dan After nyaris sama.'
+                  ? (en ? 'Dead heat! Before and After times are nearly identical.' : 'Seri! Waktu Before dan After nyaris sama.')
                   : afterWon
-                    ? `AFTER Menang! Lebih cepat ${Math.abs(deltaEt).toFixed(3)} detik (${formatDeltaSpd(deltaTrap)} trap speed).`
-                    : `BEFORE masih unggul ${Math.abs(deltaEt).toFixed(3)} detik. Cek lagi saran Teman Mekanik!`}
+                    ? (en
+                        ? `AFTER wins! Faster by ${Math.abs(deltaEt).toFixed(3)} s (${formatDeltaSpd(deltaTrap)} trap speed).`
+                        : `AFTER Menang! Lebih cepat ${Math.abs(deltaEt).toFixed(3)} detik (${formatDeltaSpd(deltaTrap)} trap speed).`)
+                    : (en
+                        ? `BEFORE still leads by ${Math.abs(deltaEt).toFixed(3)} s. Review Mechanic Buddy tips!`
+                        : `BEFORE masih unggul ${Math.abs(deltaEt).toFixed(3)} detik. Cek lagi saran Teman Mekanik!`)}
               </span>
               <span className="font-mono tabular-nums">
                 {dragLab.baseline.quarterMileSec.toFixed(3)} s → {afterMetrics.quarterMileSec.toFixed(3)} s
@@ -500,44 +509,57 @@ export function DragCompareTab({
             better: deltaTrap > 0,
             pctAfter: Math.min(100, (afterMetrics.trapSpeedKmh / Math.max(80, dragLab.baseline.trapSpeedKmh)) * 85),
           },
-        ].map((card) => (
-          <div
-            key={card.title}
-            className="bg-[#121215] border border-zinc-700 rounded-md p-4 space-y-2"
-          >
-            <span className="text-xs text-zinc-400 block">{card.title}</span>
-            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 font-mono tabular-nums">
-              <span className="text-lg font-bold text-zinc-100 whitespace-nowrap">{card.after}</span>
-              <span
-                className={`inline-flex items-center gap-0.5 text-[11px] font-semibold whitespace-nowrap ${
-                  card.better ? 'text-emerald-400' : 'text-amber-400'
-                }`}
-              >
-                {card.better ? <TrendingDown className="w-3.5 h-3.5 shrink-0" /> : <TrendingUp className="w-3.5 h-3.5 shrink-0" />}
-                {card.delta}
+        ].map((card) => {
+          const isPositiveDelta = card.delta.startsWith('+');
+          return (
+            <div
+              key={card.title}
+              className="cockpit-well p-4 flex flex-col justify-between gap-2"
+            >
+              <span className="text-[11px] font-mono uppercase tracking-[0.05em] text-zinc-400 block">
+                {card.title}
               </span>
+              <div className="space-y-0.5 font-mono tabular-nums">
+                <span className="text-xl font-bold text-zinc-50 whitespace-nowrap block">
+                  {card.after}
+                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-zinc-500 whitespace-nowrap">
+                    {en ? 'Before' : 'Awal'}: {card.before}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-0.5 text-[11px] font-semibold whitespace-nowrap ${
+                      card.better ? 'text-emerald-400' : 'text-amber-400'
+                    }`}
+                  >
+                    {isPositiveDelta ? (
+                      <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <TrendingDown className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    {card.delta}
+                  </span>
+                </div>
+              </div>
+              <div className="h-1.5 bg-[#0a0a0d] border border-zinc-800/80 rounded overflow-hidden">
+                <div
+                  className={`h-full origin-left transition-transform duration-300 ${
+                    card.better ? 'bg-emerald-500' : 'bg-amber-500'
+                  }`}
+                  style={{ transform: `scaleX(${Math.max(0.08, card.pctAfter / 100)})` }}
+                />
+              </div>
             </div>
-            <div className="text-[11px] font-mono text-zinc-500">
-              Before: {card.before}
-            </div>
-            <div className="h-1.5 bg-zinc-800 rounded overflow-hidden">
-              <div
-                className={`h-full origin-left transition-transform duration-300 ${
-                  card.better ? 'bg-emerald-500' : 'bg-amber-500'
-                }`}
-                style={{ transform: `scaleX(${Math.max(0.08, card.pctAfter / 100)})` }}
-              />
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Acceleration Curve SVG + Score Breakdown */}
       <div className="grid xl:grid-cols-12 gap-5">
-        <section className="xl:col-span-8 bg-[#27272a] border border-zinc-700 rounded-md p-5">
+        <section className="xl:col-span-8 cockpit-card p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h3 className="font-display font-semibold text-sm text-zinc-100">
-              Kurva Akselerasi (Kecepatan vs Waktu)
+            <h3 className="font-display font-semibold text-sm text-zinc-50">
+              {en ? 'Acceleration Curve (Speed vs Time)' : 'Kurva Akselerasi (Kecepatan vs Waktu)'}
             </h3>
             <div className="flex items-center gap-4 text-[11px] text-zinc-400">
               <span className="inline-flex items-center gap-1.5">
@@ -549,7 +571,7 @@ export function DragCompareTab({
             </div>
           </div>
           <div className="overflow-x-auto">
-            <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full min-w-[460px] h-auto" aria-label="Grafik perbandingan akselerasi before vs after">
+            <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full min-w-[460px] h-auto" aria-label={en ? 'Before vs After acceleration comparison chart' : 'Grafik perbandingan akselerasi before vs after'}>
               {[0.25, 0.5, 0.75, 1].map((t) => {
                 const spd = Math.round(chartMaxSpd * t);
                 return (
@@ -583,14 +605,14 @@ export function DragCompareTab({
           </div>
         </section>
 
-        <section className="xl:col-span-4 bg-[#27272a] border border-zinc-700 rounded-md p-5 space-y-4">
-          <h3 className="font-display font-semibold text-sm text-zinc-100">
-            Analisa Paket Setup
+        <section className="xl:col-span-4 cockpit-card p-5 space-y-4">
+          <h3 className="font-display font-semibold text-sm text-zinc-50">
+            {en ? 'Setup Package Breakdown' : 'Analisa Paket Setup'}
           </h3>
           {[
-            { label: 'Traksi Ban & Camber', val: estimate.tractionScore },
-            { label: 'Transfer Bobot Launch', val: estimate.launchScore },
-            { label: 'Efisiensi Rasio & Shift', val: estimate.shiftScore },
+            { label: en ? 'Tire Grip & Camber' : 'Traksi Ban & Camber', val: estimate.tractionScore },
+            { label: en ? 'Launch Weight Transfer' : 'Transfer Bobot Launch', val: estimate.launchScore },
+            { label: en ? 'Ratio & Shift Efficiency' : 'Efisiensi Rasio & Shift', val: estimate.shiftScore },
           ].map((s) => (
             <div key={s.label} className="space-y-1">
               <div className="flex justify-between text-xs font-mono tabular-nums">
@@ -599,7 +621,7 @@ export function DragCompareTab({
                   {s.val}%
                 </span>
               </div>
-              <div className="h-2 bg-[#121215] rounded overflow-hidden">
+              <div className="h-2 bg-[#0c0c0f] rounded overflow-hidden">
                 <div
                   className={`h-full transition-all duration-300 ${
                     s.val >= 80 ? 'bg-emerald-500' : s.val >= 60 ? 'bg-orange-500' : 'bg-red-500'
@@ -622,14 +644,14 @@ export function DragCompareTab({
       {/* Input Forms: Baseline & Log New After Run */}
       <div className="grid xl:grid-cols-2 gap-6">
         {/* Baseline Before */}
-        <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5 space-y-4">
-          <h3 className="font-display font-semibold text-base text-zinc-100 pb-2 border-b border-zinc-700">
-            Data Awal (BEFORE / Baseline Best Time)
+        <section className="cockpit-card p-5 space-y-4">
+          <h3 className="font-display font-semibold text-base text-zinc-50 pb-2 border-b border-zinc-800">
+            {en ? 'Baseline Data (BEFORE)' : 'Data Awal (BEFORE / Baseline Best Time)'}
           </h3>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="base-et" className="block text-xs text-zinc-300 mb-1">
-                1/4 Mile ET (detik)
+                {en ? '1/4 Mile ET (sec)' : '1/4 Mile ET (detik)'}
               </label>
               <input
                 id="base-et"
@@ -677,7 +699,7 @@ export function DragCompareTab({
 
             <div>
               <label htmlFor="base-60ft" className="block text-xs text-zinc-300 mb-1">
-                60ft Launch (detik)
+                {en ? '60ft Launch (sec)' : '60ft Launch (detik)'}
               </label>
               <input
                 id="base-60ft"
@@ -695,13 +717,13 @@ export function DragCompareTab({
                     });
                   }
                 }}
-                className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-sm text-zinc-100 focus:border-orange-500 outline-none"
+                className="w-full h-9 px-3 rounded bg-[#0c0c0f] border border-zinc-700 font-mono tabular-nums text-sm text-zinc-100 focus:border-orange-500 outline-none"
               />
             </div>
 
             <div>
               <label htmlFor="base-0100" className="block text-xs text-zinc-300 mb-1">
-                0–100 km/h (detik)
+                {en ? '0–100 km/h (sec)' : '0–100 km/h (detik)'}
               </label>
               <input
                 id="base-0100"
@@ -719,14 +741,14 @@ export function DragCompareTab({
                     });
                   }
                 }}
-                className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-sm text-zinc-100 focus:border-orange-500 outline-none"
+                className="w-full h-9 px-3 rounded bg-[#0c0c0f] border border-zinc-700 font-mono tabular-nums text-sm text-zinc-100 focus:border-orange-500 outline-none"
               />
             </div>
           </div>
 
           <div>
             <label htmlFor="base-notes" className="block text-xs text-zinc-300 mb-1">
-              Catatan Kondisi Awal
+              {en ? 'Baseline Notes' : 'Catatan Kondisi Awal'}
             </label>
             <input
               id="base-notes"
@@ -738,8 +760,8 @@ export function DragCompareTab({
                   baseline: { ...dragLab.baseline, notes: e.target.value },
                 })
               }
-              placeholder="Contoh: Ban standar 32 PSI, boost 1.2 Bar"
-              className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 text-xs text-zinc-100 focus:border-orange-500 outline-none"
+              placeholder={en ? 'Example: Stock tires 32 PSI, 1.2 Bar boost' : 'Contoh: Ban standar 32 PSI, boost 1.2 Bar'}
+              className="w-full h-9 px-3 rounded bg-[#0c0c0f] border border-zinc-700 text-xs text-zinc-100 focus:border-orange-500 outline-none"
             />
           </div>
         </section>
@@ -747,16 +769,16 @@ export function DragCompareTab({
         {/* Log Real After Run */}
         <form
           onSubmit={handleAddRun}
-          className="bg-[#27272a] border border-zinc-700 rounded-md p-5 space-y-4"
+          className="cockpit-card p-5 space-y-4"
         >
-          <h3 className="font-display font-semibold text-base text-zinc-100 pb-2 border-b border-zinc-700">
-            Catat Hasil Real (AFTER Setup)
+          <h3 className="font-display font-semibold text-base text-zinc-50 pb-2 border-b border-zinc-800">
+            {en ? 'Log Actual Run (AFTER Setup)' : 'Catat Hasil Real (AFTER Setup)'}
           </h3>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="col-span-2">
               <label htmlFor="new-run-label" className="block text-xs text-zinc-300 mb-1">
-                Nama Percobaan
+                {en ? 'Run Name' : 'Nama Percobaan'}
               </label>
               <input
                 id="new-run-label"
@@ -831,18 +853,18 @@ export function DragCompareTab({
           <div className="flex gap-2">
             <input
               type="text"
-              aria-label="Catatan run"
+              aria-label={en ? 'Run notes' : 'Catatan run'}
               value={newNotes}
               onChange={(e) => setNewNotes(e.target.value)}
-              placeholder="Catatan perubahan (opsional)"
-              className="flex-1 h-9 px-3 rounded bg-[#121215] border border-zinc-700 text-xs text-zinc-100 focus:border-orange-500 outline-none"
+              placeholder={en ? 'Setup change notes (optional)' : 'Catatan perubahan (opsional)'}
+              className="flex-1 h-9 px-3 rounded bg-[#0c0c0f] border border-zinc-700 text-xs text-zinc-100 focus:border-orange-500 outline-none"
             />
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 px-4 h-9 text-xs font-semibold rounded bg-orange-500 text-[#18181b] hover:bg-orange-400 cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 h-9 text-xs font-semibold rounded bg-orange-500 text-[#101013] hover:bg-orange-400 cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
-              Simpan Run
+              {en ? 'Save Run' : 'Simpan Run'}
             </button>
           </div>
         </form>
@@ -850,33 +872,33 @@ export function DragCompareTab({
 
       {/* History Table */}
       {dragLab.runs.length > 0 && (
-        <section className="bg-[#27272a] border border-zinc-700 rounded-md overflow-hidden">
-          <div className="px-5 py-3 border-b border-zinc-700 flex items-center justify-between">
-            <h3 className="font-display font-semibold text-sm text-zinc-100">
-              Riwayat Run Drag ({dragLab.runs.length})
+        <section className="cockpit-card overflow-hidden">
+          <div className="px-5 py-3 border-b border-zinc-800 flex items-center justify-between">
+            <h3 className="font-display font-semibold text-sm text-zinc-50">
+              {en ? `Drag Run History (${dragLab.runs.length})` : `Riwayat Run Drag (${dragLab.runs.length})`}
             </h3>
             <span className="text-xs text-zinc-400">
-              Klik "Bandingkan" untuk mengadu di animasi lintasan
+              {en ? 'Click "Compare" to race it on the strip' : 'Klik "Bandingkan" untuk mengadu di animasi lintasan'}
             </span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
-              <thead className="bg-[#18181b] text-zinc-400 border-b border-zinc-700">
+              <thead className="bg-[#141418] text-zinc-400 border-b border-zinc-800">
                 <tr>
-                  <th className="py-2.5 px-4 text-left font-medium">Percobaan</th>
+                  <th className="py-2.5 px-4 text-left font-medium">{en ? 'Run' : 'Percobaan'}</th>
                   <th className="py-2.5 px-4 text-right font-medium">1/4 Mile</th>
                   <th className="py-2.5 px-4 text-right font-medium">Delta ET</th>
                   <th className="py-2.5 px-4 text-right font-medium">60ft</th>
                   <th className="py-2.5 px-4 text-right font-medium">Trap</th>
-                  <th className="py-2.5 px-4 text-right font-medium">Aksi</th>
+                  <th className="py-2.5 px-4 text-right font-medium">{en ? 'Action' : 'Aksi'}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-700/60 font-mono tabular-nums">
+              <tbody className="divide-y divide-zinc-800/70 font-mono tabular-nums">
                 {dragLab.runs.map((r) => {
                   const d = r.quarterMileSec - dragLab.baseline.quarterMileSec;
                   const active = activeCompareMode === 'manual_run' && selectedRun?.id === r.id;
                   return (
-                    <tr key={r.id} className={active ? 'bg-orange-500/10' : 'hover:bg-zinc-700/30'}>
+                    <tr key={r.id} className={active ? 'bg-orange-500/10' : 'hover:bg-zinc-800/35'}>
                       <td className="py-2.5 px-4 font-sans text-zinc-100">
                         <span className="font-medium block">{r.label}</span>
                         {r.notes && <span className="text-[11px] text-zinc-400">{r.notes}</span>}
@@ -901,16 +923,16 @@ export function DragCompareTab({
                           }
                           className={`px-2.5 py-1 rounded text-[11px] font-sans font-medium mr-2 cursor-pointer ${
                             active
-                              ? 'bg-orange-500 text-[#18181b]'
-                              : 'border border-zinc-600 text-zinc-200 hover:border-orange-500'
+                              ? 'bg-orange-500 text-[#101013]'
+                              : 'border border-zinc-700 text-zinc-200 hover:border-orange-500'
                           }`}
                         >
-                          {active ? 'Aktif' : 'Bandingkan'}
+                          {active ? (en ? 'Active' : 'Aktif') : (en ? 'Compare' : 'Bandingkan')}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDeleteRun(r.id)}
-                          aria-label={`Hapus ${r.label}`}
+                          aria-label={`${en ? 'Delete' : 'Hapus'} ${r.label}`}
                           className="p-1 text-zinc-400 hover:text-red-400 cursor-pointer align-middle"
                         >
                           <Trash2 className="w-3.5 h-3.5" />

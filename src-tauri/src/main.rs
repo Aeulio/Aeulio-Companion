@@ -207,47 +207,56 @@ fn spawn_udp_listeners(app: AppHandle, state: Arc<UdpState>) {
     }
 }
 
-fn find_beamng_user_dirs() -> Vec<PathBuf> {
-    let mut results = Vec::new();
-    let local_app_data = std::env::var("LOCALAPPDATA").unwrap_or_default();
-    if local_app_data.is_empty() {
-        return results;
+fn collect_beamng_roots(base: &Path, results: &mut Vec<PathBuf>) {
+    if !base.exists() {
+        return;
     }
-
-    let candidates = [
-        Path::new(&local_app_data).join("BeamNG.drive"),
-        Path::new(&local_app_data).join("BeamNG").join("BeamNG.drive"),
-    ];
-
-    for base in &candidates {
-        if !base.exists() {
-            continue;
-        }
-        let latest = base.join("latest");
-        if latest.is_dir() {
-            results.push(latest);
-        }
-        if let Ok(entries) = fs::read_dir(base) {
-            let mut versioned: Vec<PathBuf> = entries
-                .filter_map(|e| e.ok())
-                .map(|e| e.path())
-                .filter(|p| {
-                    p.is_dir()
-                        && p.file_name()
-                            .and_then(|n| n.to_str())
-                            .map(|s| s.starts_with("0.") && s.chars().any(|c| c.is_ascii_digit()))
-                            .unwrap_or(false)
-                })
-                .collect();
-            versioned.sort();
-            if let Some(newest) = versioned.pop() {
-                if !results.contains(&newest) {
-                    results.push(newest);
-                }
+    let latest = base.join("latest");
+    if latest.is_dir() && !results.contains(&latest) {
+        results.push(latest);
+    }
+    if let Ok(entries) = fs::read_dir(base) {
+        let mut versioned: Vec<PathBuf> = entries
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| {
+                p.is_dir()
+                    && p.file_name()
+                        .and_then(|n| n.to_str())
+                        .map(|s| s.starts_with("0.") && s.chars().any(|c| c.is_ascii_digit()))
+                        .unwrap_or(false)
+            })
+            .collect();
+        versioned.sort();
+        if let Some(newest) = versioned.pop() {
+            if !results.contains(&newest) {
+                results.push(newest);
             }
         }
     }
+    if base.join("lua").is_dir() || base.join("settings").is_dir() {
+        let direct = base.to_path_buf();
+        if !results.contains(&direct) {
+            results.push(direct);
+        }
+    }
+}
 
+fn find_beamng_user_dirs() -> Vec<PathBuf> {
+    let mut results = Vec::new();
+    if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
+        if !local_app_data.is_empty() {
+            let local_base = Path::new(&local_app_data);
+            collect_beamng_roots(&local_base.join("BeamNG.drive"), &mut results);
+            collect_beamng_roots(&local_base.join("BeamNG").join("BeamNG.drive"), &mut results);
+        }
+    }
+    if let Ok(user_profile) = std::env::var("USERPROFILE") {
+        if !user_profile.is_empty() {
+            let docs_beamng = Path::new(&user_profile).join("Documents").join("BeamNG.drive");
+            collect_beamng_roots(&docs_beamng, &mut results);
+        }
+    }
     results
 }
 
@@ -266,13 +275,18 @@ fn get_udp_status(state: State<'_, Arc<UdpState>>) -> UdpStatusDto {
 }
 
 #[tauri::command]
-fn install_beamng_lua(lua_content: String) -> InstallLuaResult {
+fn install_beamng_lua(lua_content: String, lang: Option<String>) -> InstallLuaResult {
+    let en = lang.as_deref() == Some("en");
     let dirs = find_beamng_user_dirs();
     if dirs.is_empty() {
         return InstallLuaResult {
             ok: false,
             installed_paths: vec![],
-            message: "Folder user BeamNG.drive tidak ditemukan otomatis di %LOCALAPPDATA%. Download file rls_telemetry_sender.lua lalu taruh manual ke lua\\vehicle\\extensions\\auto\\.".to_string(),
+            message: if en {
+                "BeamNG.drive user folder was not found automatically in %LOCALAPPDATA% or Documents. Download rls_telemetry_sender.lua and place it manually in lua\\vehicle\\extensions\\auto\\.".to_string()
+            } else {
+                "Folder user BeamNG.drive tidak ditemukan otomatis di %LOCALAPPDATA% atau Documents. Download rls_telemetry_sender.lua lalu taruh manual ke lua\\vehicle\\extensions\\auto\\.".to_string()
+            },
         };
     }
 
@@ -295,16 +309,27 @@ fn install_beamng_lua(lua_content: String) -> InstallLuaResult {
         InstallLuaResult {
             ok: false,
             installed_paths: vec![],
-            message: format!("Gagal menulis file ekstensi Lua: {}", last_err),
+            message: if en {
+                format!("Failed to write Lua extension file: {}", last_err)
+            } else {
+                format!("Gagal menulis file ekstensi Lua: {}", last_err)
+            },
         }
     } else {
         InstallLuaResult {
             ok: true,
             installed_paths: installed.clone(),
-            message: format!(
-                "Berhasil dipasang ke {} lokasi BeamNG! Tinggal restart/spawn ulang mobil di BeamNG.",
-                installed.len()
-            ),
+            message: if en {
+                format!(
+                    "Auto-installed to {} BeamNG folder(s). Respawn or reset your car in BeamNG if it is already running.",
+                    installed.len()
+                )
+            } else {
+                format!(
+                    "Otomatis terpasang ke {} folder BeamNG! Tinggal respawn/reset mobil di BeamNG bila game sudah terbuka.",
+                    installed.len()
+                )
+            },
         }
     }
 }

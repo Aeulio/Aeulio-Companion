@@ -372,8 +372,10 @@ export function generateDemoTelemetryPacket(
 
 export function evaluateLiveTelemetryAlerts(
   packet: TelemetryPacket,
-  targetAfr: number
+  targetAfr: number,
+  lang: 'en' | 'id' = 'id'
 ): LiveTelemetryAlert[] {
+  const en = lang === 'en';
   const alerts: LiveTelemetryAlert[] = [];
 
   if (
@@ -386,7 +388,9 @@ export function evaluateLiveTelemetryAlerts(
     alerts.push({
       id: 'lean-boost',
       severity: 'critical',
-      message: `AFR kurus (${packet.afr.toFixed(1)} vs target ${targetAfr.toFixed(1)}) saat boost +${packet.boostBar.toFixed(2)} Bar — kaya-in fuel segera biar aman dari knocking.`,
+      message: en
+        ? `Lean AFR (${packet.afr.toFixed(1)} vs target ${targetAfr.toFixed(1)}) at +${packet.boostBar.toFixed(2)} Bar boost — add fuel right away to avoid knock.`
+        : `AFR kurus (${packet.afr.toFixed(1)} vs target ${targetAfr.toFixed(1)}) saat boost +${packet.boostBar.toFixed(2)} Bar — kaya-in fuel segera biar aman dari knocking.`,
     });
   }
 
@@ -394,7 +398,9 @@ export function evaluateLiveTelemetryAlerts(
     alerts.push({
       id: 'overheat',
       severity: 'critical',
-      message: `Suhu mesin tinggi (${packet.engineTempC.toFixed(1)}°C) — lepas gas sejenak & cek pendingin/AFR.`,
+      message: en
+        ? `High coolant temp (${packet.engineTempC.toFixed(1)}°C) — lift off and check cooling or AFR.`
+        : `Suhu mesin tinggi (${packet.engineTempC.toFixed(1)}°C) — lepas gas sejenak & cek pendingin/AFR.`,
     });
   }
 
@@ -402,7 +408,9 @@ export function evaluateLiveTelemetryAlerts(
     alerts.push({
       id: 'low-oil-pressure',
       severity: 'critical',
-      message: `Tekanan oli drop (${packet.oilPressureBar.toFixed(2)} Bar) di ${Math.round(packet.rpm)} RPM.`,
+      message: en
+        ? `Low oil pressure (${packet.oilPressureBar.toFixed(2)} Bar) at ${Math.round(packet.rpm)} RPM.`
+        : `Tekanan oli drop (${packet.oilPressureBar.toFixed(2)} Bar) di ${Math.round(packet.rpm)} RPM.`,
     });
   }
 
@@ -419,7 +427,9 @@ export function evaluateLiveTelemetryAlerts(
       alerts.push({
         id: 'bottom-out',
         severity: 'warning',
-        message: `Suspensi ${bottomed.join('/')} hampir mentok bump stop — pertimbangkan kerasin spring atau bump damping.`,
+        message: en
+          ? `${bottomed.join('/')} suspension near bump stops — stiffen springs or bump damping.`
+          : `Suspensi ${bottomed.join('/')} hampir mentok bump stop — pertimbangkan kerasin spring atau bump damping.`,
       });
     }
 
@@ -428,7 +438,9 @@ export function evaluateLiveTelemetryAlerts(
       alerts.push({
         id: 'wheel-slip',
         severity: 'warning',
-        message: `Slip ban tinggi di ${highSlip.join('/')} — kurangi boost gigi rendah atau turunkan PSI ban penggerak.`,
+        message: en
+          ? `High tire slip on ${highSlip.join('/')} — trim low-gear boost or lower drive-tire PSI.`
+          : `Slip ban tinggi di ${highSlip.join('/')} — kurangi boost gigi rendah atau turunkan PSI ban penggerak.`,
       });
     }
   }
@@ -437,7 +449,9 @@ export function evaluateLiveTelemetryAlerts(
     alerts.push({
       id: 'heavy-roll',
       severity: 'warning',
-      message: `Body roll ${Math.abs(packet.rollDeg).toFixed(1)}° cukup miring saat belok — kencengin spring / rebound biar lebih stabil.`,
+      message: en
+        ? `Heavy body roll (${Math.abs(packet.rollDeg).toFixed(1)}°) in corners — tighten springs or rebound damping.`
+        : `Body roll ${Math.abs(packet.rollDeg).toFixed(1)}° cukup miring saat belok — kencengin spring / rebound biar lebih stabil.`,
     });
   }
 

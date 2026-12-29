@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Download, ExternalLink, Monitor, X } from 'lucide-react';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
+import { useI18n } from '../i18n/I18nContext';
 import { isTauriRuntime } from '../utils/tauriBridge';
 
 export const PWAInstallButton: React.FC = () => {
+  const { t } = useI18n();
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
 
@@ -25,8 +27,8 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={handleClick}
-        aria-label="Install sebagai aplikasi desktop Windows"
-        title="Install sebagai aplikasi desktop Windows (offline)"
+        aria-label={t.pwa.installAria}
+        title={t.pwa.installTitle}
         className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
           isInstallable
             ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
@@ -34,7 +36,9 @@ export const PWAInstallButton: React.FC = () => {
         }`}
       >
         <Download className="w-3.5 h-3.5" />
-        <span className="hidden lg:inline">{isInstallable ? 'Install App' : 'Install Windows'}</span>
+        <span className="hidden lg:inline">
+          {isInstallable ? t.pwa.installApp : t.pwa.installWindows}
+        </span>
       </button>
 
       {showGuide &&
@@ -57,17 +61,17 @@ export const PWAInstallButton: React.FC = () => {
                 </div>
                 <div>
                   <h2 id="pwa-guide-title" className="font-display font-bold text-base text-zinc-100">
-                    {isIOS ? 'Install di iPhone / iPad' : 'Install ke Desktop Windows'}
+                    {isIOS ? t.pwa.modalTitleIos : t.pwa.modalTitleDesktop}
                   </h2>
                   <p className="text-xs text-zinc-400">
-                    Jalan di jendela sendiri &amp; tetap bisa dibuka 100% offline.
+                    {t.pwa.modalSubtitle}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowGuide(false)}
-                aria-label="Tutup panduan install"
+                aria-label={t.pwa.closeAria}
                 className="text-zinc-400 hover:text-zinc-100 p-1 rounded cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -76,37 +80,57 @@ export const PWAInstallButton: React.FC = () => {
 
             {isIOS ? (
               <ol className="space-y-2 text-xs text-zinc-300 leading-relaxed list-decimal list-inside">
-                <li>Tap tombol <strong className="text-zinc-100">Share</strong> di toolbar Safari.</li>
-                <li>Gulir ke bawah lalu pilih <strong className="text-zinc-100">Add to Home Screen</strong>.</li>
-                <li>Tap <strong className="text-zinc-100">Add</strong> untuk memunculkan ikon di layar utama.</li>
+                {t.pwa.iosSteps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
               </ol>
             ) : (
               <div className="space-y-3 text-xs text-zinc-300 leading-relaxed">
                 <ol className="space-y-2 list-decimal list-inside">
                   <li>
-                    Buka alamat aplikasi ini langsung di tab <strong className="text-zinc-100">Microsoft Edge</strong> atau <strong className="text-zinc-100">Google Chrome</strong> (bukan di dalam preview frame).
+                    {t.pwa.desktopStep1Before}
+                    <strong className="text-zinc-100">Microsoft Edge</strong>
+                    {t.pwa.desktopStep1Mid}
+                    <strong className="text-zinc-100">Google Chrome</strong>
+                    {t.pwa.desktopStep1After}
                   </li>
                   <li>
-                    Klik ikon <strong className="text-emerald-400">Install App</strong> di ujung kanan kolom URL browser (atau menu <strong className="text-zinc-100">⋯ → Apps → Install this site as an app</strong>).
+                    {t.pwa.desktopStep2Before}
+                    <strong className="text-emerald-400">{t.pwa.desktopStep2Strong}</strong>
+                    {t.pwa.desktopStep2Mid}
+                    <strong className="text-zinc-100">Apps → Install this site as an app</strong>
+                    {t.pwa.desktopStep2After}
                   </li>
                   <li>
-                    Centang <strong className="text-zinc-100">Create Desktop shortcut</strong> / <strong className="text-zinc-100">Pin to taskbar</strong> supaya tinggal klik buka kapan saja dari Windows!
+                    {t.pwa.desktopStep3Before}
+                    <strong className="text-zinc-100">Create Desktop shortcut</strong>
+                    {t.pwa.desktopStep3Mid}
+                    <strong className="text-zinc-100">Pin to taskbar</strong>
+                    {t.pwa.desktopStep3After}
                   </li>
                 </ol>
 
                 <div className="rounded-md bg-[#121215] border border-zinc-800 p-3 space-y-1.5 text-[11px] text-zinc-400">
                   <div className="flex items-center gap-1.5 text-emerald-400 font-medium">
                     <Check className="w-3.5 h-3.5" />
-                    <span>Tips agar cepat &amp; bebas ribet:</span>
+                    <span>{t.pwa.tipsHeading}</span>
                   </div>
                   <p>
-                    Setelah terinstall, semua kalkulasi, Teman Mekanik, import file <code className="font-mono text-zinc-200">.pc</code>, dan OBD Scanner tersimpan offline di Windows. Untuk Live UDP Telemetry dari BeamNG, jalankan script <code className="font-mono text-orange-300">beamng_udp_bridge.py</code> lokal seperti di tab Telemetry.
+                    {t.pwa.tipsBodyBefore}
+                    <code className="font-mono text-zinc-200">.pc</code>
+                    {t.pwa.tipsBodyMid}
+                    <code className="font-mono text-orange-300">beamng_udp_bridge.py</code>
+                    {t.pwa.tipsBodyAfter}
                   </p>
                 </div>
 
-                <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
+                <div className="flex items-center gap-1.5 text-[11px] text-zinc-400">
                   <ExternalLink className="w-3 h-3 shrink-0" />
-                  <span>Butuh file <code className="font-mono text-zinc-300">.exe</code> asli? Sync project ke GitHub lalu bungkus dengan Electron/Tauri di PC Windows.</span>
+                  <span>
+                    {t.pwa.nativeTipBefore}
+                    <code className="font-mono text-zinc-200">.exe</code>
+                    {t.pwa.nativeTipAfter}
+                  </span>
                 </div>
               </div>
             )}
@@ -116,7 +140,7 @@ export const PWAInstallButton: React.FC = () => {
               onClick={() => setShowGuide(false)}
               className="w-full py-2 text-xs font-semibold rounded bg-orange-500 text-[#18181b] hover:bg-orange-400 transition-colors cursor-pointer"
             >
-              Oke, Mengerti
+              {t.pwa.gotIt}
             </button>
           </div>
         </div>,
@@ -127,6 +151,7 @@ export const PWAInstallButton: React.FC = () => {
 };
 
 export const OfflineIndicator: React.FC = () => {
+  const { t } = useI18n();
   const isOnline = useOnlineStatus();
 
   if (isOnline) return null;
@@ -137,7 +162,7 @@ export const OfflineIndicator: React.FC = () => {
       className="fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-md border border-amber-500/50 bg-[#121215] px-3 py-1.5 text-xs font-medium text-amber-300 shadow-lg"
     >
       <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
-      Mode Offline — Aplikasi tetap jalan penuh dari cache lokal.
+      {t.pwa.offlineBanner}
     </div>
   );
 };

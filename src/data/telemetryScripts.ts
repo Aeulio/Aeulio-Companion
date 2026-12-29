@@ -1,24 +1,24 @@
 /**
  * Dual-UDP Python bridge & BeamNG.drive Vehicle Lua Extension
- * Memungkinkan aplikasi web membaca data lengkap langsung dari BeamNG:
+ * Lets the web app read live telemetry straight from BeamNG:
  * - Port 4444: Standard OutGauge UDP (RPM, Speed, Gear, Boost, Oil Temp/Pressure, Fuel, Pedals)
- * - Port 4446: Extended BeamNG Lua JSON UDP (Suspensi 4 roda, Slip & Suhu Ban, AFR, Timing, Fuel Flow, G-Force, Roll/Pitch, IAT/EGT)
+ * - Port 4446: Extended BeamNG Lua JSON UDP (4-corner suspension, Tire Slip & Temp, AFR, Timing, Fuel Flow, G-Force, Roll/Pitch, IAT/EGT)
  */
 
 export const PYTHON_DUAL_UDP_BRIDGE_SCRIPT = `#!/usr/bin/env python3
 """
 beamng_udp_bridge.py (Dual-UDP Edition)
-Mendengarkan 2 channel UDP lokal dari BeamNG.drive sekaligus:
-  1. Port 4444 -> Standard OutGauge UDP (bawaan BeamNG: Options -> Other -> Protocols)
-  2. Port 4446 -> Extended Lua JSON UDP (dari rls_telemetry_sender.lua: suspensi, AFR, G-force, dll)
+Listens on 2 local UDP channels from BeamNG.drive simultaneously:
+  1. Port 4444 -> Standard OutGauge UDP (built-in BeamNG: Options -> Other -> Protocols)
+  2. Port 4446 -> Extended Lua JSON UDP (from rls_telemetry_sender.lua: suspension, AFR, G-force, etc.)
 
-Lalu menggabungkannya dan mengirim lewat WebSocket lokal (ws://127.0.0.1:8765)
-ke aplikasi BeamNG RLS Mechanic Companion (100% offline/lokal).
+Merges both streams and forwards over a local WebSocket (ws://127.0.0.1:8765)
+to BeamNG RLS Mechanic Companion (100% offline/local).
 
-Instalasi sekali saja:
+One-time install:
     pip install websockets
 
-Cara menjalankan:
+Run:
     python beamng_udp_bridge.py
 """
 
@@ -31,7 +31,7 @@ import time
 try:
     import websockets
 except ImportError:
-    raise SystemExit("Package 'websockets' belum terpasang. Jalankan: pip install websockets")
+    raise SystemExit("Missing 'websockets' package. Run: pip install websockets")
 
 UDP_IP = "127.0.0.1"
 OUTGAUGE_PORT = 4444
@@ -39,7 +39,7 @@ EXTENDED_PORT = 4446
 WS_HOST = "127.0.0.1"
 WS_PORT = 8765
 
-# Struct OutGauge BeamNG (92 byte tanpa id, 96 byte dengan id)
+# BeamNG OutGauge struct (92 bytes without id, 96 bytes with id)
 OUTGAUGE_FMT_92 = "<I4sHBBfffffffIIfff16s16s"
 OUTGAUGE_FMT_96 = "<I4sHBBfffffffIIfff16s16si"
 
@@ -111,13 +111,13 @@ async def broadcast():
 
 async def ws_handler(websocket):
     CLIENTS.add(websocket)
-    print(f"[WS] Browser terhubung ({len(CLIENTS)} aktif)")
+    print(f"[WS] Browser connected ({len(CLIENTS)} active)")
     try:
         async for _ in websocket:
             pass
     finally:
         CLIENTS.discard(websocket)
-        print(f"[WS] Browser terputus ({len(CLIENTS)} aktif)")
+        print(f"[WS] Browser disconnected ({len(CLIENTS)} active)")
 
 
 async def outgauge_loop():
@@ -125,14 +125,14 @@ async def outgauge_loop():
     sock.bind((UDP_IP, OUTGAUGE_PORT))
     sock.setblocking(False)
     loop = asyncio.get_running_loop()
-    print(f"[UDP] OutGauge standar aktif di {UDP_IP}:{OUTGAUGE_PORT}")
+    print(f"[UDP] Standard OutGauge listening on {UDP_IP}:{OUTGAUGE_PORT}")
 
     while True:
         try:
             data = await loop.sock_recv(sock, 512)
             parsed = parse_outgauge(data)
             if parsed:
-                # Kalau Lua extended aktif, jangan timpa field yang lebih detail
+                # Keep detailed fields when extended Lua stream is active
                 STATE.update(parsed)
                 await broadcast()
         except Exception:
@@ -145,7 +145,7 @@ async def extended_loop():
     sock.bind((UDP_IP, EXTENDED_PORT))
     sock.setblocking(False)
     loop = asyncio.get_running_loop()
-    print(f"[UDP] Extended Lua JSON aktif di {UDP_IP}:{EXTENDED_PORT}")
+    print(f"[UDP] Extended Lua JSON listening on {UDP_IP}:{EXTENDED_PORT}")
 
     while True:
         try:
@@ -161,8 +161,8 @@ async def extended_loop():
 
 
 async def main():
-    print(f"[WS] WebSocket bridge berjalan di ws://{WS_HOST}:{WS_PORT}")
-    print("     Tip: Jalankan OutGauge saja (4444) ATAU tambah Lua sender (4446) untuk suspensi & AFR!")
+    print(f"[WS] WebSocket bridge running at ws://{WS_HOST}:{WS_PORT}")
+    print("     Tip: Run OutGauge alone (4444) OR add the Lua sender (4446) for suspension & AFR!")
     async with websockets.serve(ws_handler, WS_HOST, WS_PORT):
         await asyncio.gather(outgauge_loop(), extended_loop())
 
@@ -171,18 +171,18 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        print("\\nBridge dihentikan.")
+        print("\\nBridge stopped.")
 `;
 
 export const BEAMNG_LUA_TELEMETRY_SCRIPT = `-- rls_telemetry_sender.lua
--- Ekstensi Vehicle Lua ringan untuk BeamNG.drive (30 Hz, minim dampak FPS)
--- Mengirim data lengkap (Suspensi 4 roda, Slip Ban, AFR/Fuel/Timing, G-Force, Roll/Pitch)
--- ke beamng_udp_bridge.py di UDP 127.0.0.1:4446
+-- Lightweight Vehicle Lua extension for BeamNG.drive (30 Hz, minimal FPS impact)
+-- Sends extended data (4-corner suspension, Tire Slip, AFR/Fuel/Timing, G-Force, Roll/Pitch)
+-- to beamng_udp_bridge.py or the Windows desktop app on UDP 127.0.0.1:4446
 --
--- CARA PASANG (pilih salah satu):
---   A. Otomatis: Simpan ke Documents/BeamNG.drive/lua/vehicle/extensions/auto/rls_telemetry_sender.lua
---   B. Manual:   Simpan ke Documents/BeamNG.drive/lua/vehicle/extensions/rls_telemetry_sender.lua
---                lalu buka console BeamNG (~) dan ketik: extensions.load('rls_telemetry_sender')
+-- INSTALL (pick one):
+--   A. Auto-load: Place in Documents/BeamNG.drive/lua/vehicle/extensions/auto/rls_telemetry_sender.lua
+--   B. Manual:    Place in Documents/BeamNG.drive/lua/vehicle/extensions/rls_telemetry_sender.lua
+--                 then open BeamNG console (~) and run: extensions.load('rls_telemetry_sender')
 
 local M = {}
 
@@ -234,7 +234,7 @@ local function readEngineExtra(ev)
   local iatC = nil
   local egtC = nil
 
-  -- Baca langsung dari electrics.values (kompatibel mod RLS Fuel & Ignition / ECU)
+  -- Read directly from electrics.values (compatible with RLS Fuel & Ignition / ECU mods)
   afr = ev.afr or ev.airFuelRatio or (ev.lambda and ev.lambda * 14.7) or nil
   ignDeg = ev.ignitionTiming or ev.sparkAdvance or ev.timingAdvance or nil
   fuelFlowLph = ev.fuelFlowLph or ev.instantFuelConsumptionLph or nil
@@ -252,12 +252,12 @@ local function readEngineExtra(ev)
     if not fuelFlowLph and eng.instantEngineLoad then
       local rpm = safeNum(ev.rpm, 0)
       local load = safeNum(eng.instantEngineLoad, safeNum(ev.throttle, 0))
-      -- Estimasi laju aliran bensin (L/jam) dari RPM & beban bila mod tidak mengekspos sensor
+      -- Estimate fuel flow (L/h) from RPM and load when no mod exposes the sensor
       fuelFlowLph = math.max(1.2, (rpm / math.max(1000, maxRpm)) * load * 52.0)
     end
   end
 
-  -- Fallback estimasi AFR transparan bila kendaraan vanilla tidak mengirim AFR dari Lua/mod
+  -- Fallback AFR estimate when vanilla vehicles do not expose AFR
   if not afr then
     local thr = safeNum(ev.throttle, 0)
     local boost = safeNum(ev.boost, safeNum(ev.turboBoost, 0))
@@ -288,7 +288,7 @@ local function onExtensionLoaded()
     udp:setpeername(TARGET_IP, TARGET_PORT)
   end
   resetBaselines()
-  log("I", "rls_telemetry_sender", "Aktif -> mengirim JSON UDP ke " .. TARGET_IP .. ":" .. TARGET_PORT)
+  log("I", "rls_telemetry_sender", "Active -> sending JSON UDP to " .. TARGET_IP .. ":" .. TARGET_PORT)
 end
 
 local function onReset()
@@ -309,7 +309,7 @@ local function updateGFX(dt)
   local rawGear = safeNum(ev.gearIndex, 0)
   local gearLabel = rawGear < 0 and "R" or (rawGear == 0 and "N" or tostring(math.floor(rawGear)))
   local boostRaw = safeNum(ev.boost, safeNum(ev.turboBoost, 0))
-  -- BeamNG kadang memakai PSI di ev.boost tergantung mobil; ev.turboBoost biasanya Bar/kPa
+  -- Some vehicles report PSI in ev.boost while ev.turboBoost is typically Bar/kPa
   local boostBar = math.abs(boostRaw) > 6 and (boostRaw * 0.0689476) or boostRaw
 
   local maxRpm, afr, afrEstimated, ignDeg, fuelFlowLph, iatC, egtC = readEngineExtra(ev)
@@ -333,7 +333,7 @@ local function updateGFX(dt)
         local posMm = 0
         if z then
           if not baselineHeight[slot] then baselineHeight[slot] = z end
-          -- Roda naik relatif ke sasis => kompresi (+)
+          -- Wheel moving upward relative to chassis = compression (+)
           posMm = (z - baselineHeight[slot]) * 1000
         end
         local prevMm = prevPosMm[slot] or posMm

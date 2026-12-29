@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Flame, RotateCcw, SlidersHorizontal, Table2, Volume2, Zap } from 'lucide-react';
 import { DecelMode, EngineTune, VehicleSetup } from '../types/tuning';
+import { useI18n } from '../i18n/I18nContext';
 import { FuelIgnitionMaps } from './FuelIgnitionMaps';
 import { SliderControl } from './SliderControl';
 
@@ -21,6 +22,8 @@ export function EngineTab({
   onChange,
   onReset,
 }: EngineTabProps) {
+  const { lang } = useI18n();
+  const en = lang === 'en';
   const isEv = setup.aspiration === 'ev';
   const isDiesel = setup.aspiration === 'diesel';
   const isBoosted =
@@ -52,41 +55,45 @@ export function EngineTab({
   if (isEv) {
     return (
       <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-700">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-800">
           <div>
-            <h2 className="font-display text-xl font-bold text-zinc-100">
-              Manajemen Mesin & RLS (Electric / EV)
+            <h2 className="font-display text-xl font-bold text-zinc-50">
+              {en ? 'Engine & RLS Management (Electric / EV)' : 'Manajemen Mesin & RLS (Electric / EV)'}
             </h2>
             <p className="text-xs text-zinc-400 mt-0.5">
-              Mobil listrik tidak memakai AFR, timing pengapian, wastegate, ataupun afterfire.
+              {en
+                ? 'Electric vehicles do not use AFR, ignition timing, wastegate, or afterfire.'
+                : 'Mobil listrik tidak memakai AFR, timing pengapian, wastegate, ataupun afterfire.'}
             </p>
           </div>
           <button
             type="button"
             onClick={onReset}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-600 text-zinc-200 hover:border-orange-500 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-700 bg-[#1a1a20] text-zinc-200 hover:border-orange-500 transition-colors cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Reset
           </button>
         </div>
 
-        <div className="bg-[#27272a] border border-zinc-700 rounded-md p-6 space-y-4">
+        <div className="cockpit-card p-6 space-y-4">
           <div className="flex items-start gap-3">
             <Zap className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
             <div>
-              <h3 className="font-display text-lg font-semibold text-zinc-100">
-                Setup EV Terdeteksi
+              <h3 className="font-display text-lg font-semibold text-zinc-50">
+                {en ? 'EV Setup Detected' : 'Setup EV Terdeteksi'}
               </h3>
               <p className="text-sm text-zinc-300 mt-1 leading-relaxed">
-                Untuk motor listrik di BeamNG, parameter bensin dan pengapian otomatis dinonaktifkan biar fokus ke batas RPM motor, suspensi, tekanan ban, alignment, dan rasio reduksi.
+                {en
+                  ? 'Fuel and ignition controls are disabled for electric motors in BeamNG so you can focus on motor RPM limit, suspension, tire pressure, alignment, and reduction gearing.'
+                  : 'Untuk motor listrik di BeamNG, parameter bensin dan pengapian otomatis dinonaktifkan biar fokus ke batas RPM motor, suspensi, tekanan ban, alignment, dan rasio reduksi.'}
               </p>
             </div>
           </div>
 
           <div className="pt-2 max-w-xl">
             <SliderControl
-              label="Batas RPM Motor Listrik"
+              label={en ? 'Electric Motor RPM Limit' : 'Batas RPM Motor Listrik'}
               value={values.rpmLimit}
               min={6000}
               max={20000}
@@ -107,28 +114,30 @@ export function EngineTab({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-700">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-800">
         <div>
-          <h2 className="font-display text-xl font-bold text-zinc-100">
-            Engine Management (Fuel & Ignition, Exhaust, RLS)
+          <h2 className="font-display text-xl font-bold text-zinc-50">
+            {en ? 'Engine Management & RLS' : 'Engine Management (Fuel & Ignition, Exhaust, RLS)'}
           </h2>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Mode Simple & Advanced 2D Maps (AFR, Timing, Boost-by-Gear/RPM), Decel Custom, Turbo Target RPM, Afterfire & Exhaust EQ.
+            {en
+              ? 'Simple & Advanced 2D maps (AFR, Timing, Boost-by-Gear/RPM), Decel tuning, Turbo Target RPM, Afterfire, and Exhaust EQ.'
+              : 'Mode Simple & Advanced 2D Maps (AFR, Timing, Boost-by-Gear/RPM), Decel Custom, Turbo Target RPM, Afterfire & Exhaust EQ.'}
           </p>
         </div>
         <button
           type="button"
           onClick={onReset}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-600 text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-700 bg-[#1a1a20] text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
-          Reset Mesin & RLS
+          {en ? 'Reset Engine' : 'Reset Mesin & RLS'}
         </button>
       </div>
 
       {/* Fuel & Ignition header strip + Simple/Advanced toggle */}
-      <section className="bg-[#27272a] border border-zinc-700 rounded-md p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-700">
+      <section className="cockpit-card p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-800">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
             <div>
               <span className="text-[10px] uppercase tracking-wider text-zinc-500 block">Fuel</span>
@@ -155,8 +164,8 @@ export function EngineTab({
 
           <div
             role="tablist"
-            aria-label="Mode Fuel & Ignition"
-            className="inline-flex items-center gap-1 p-1 rounded bg-[#121215] border border-zinc-700"
+            aria-label={en ? 'Fuel & Ignition Mode' : 'Mode Fuel & Ignition'}
+            className="inline-flex items-center gap-1 p-1 rounded bg-[#0c0c0f] border border-zinc-800"
           >
             <button
               type="button"
@@ -215,7 +224,11 @@ export function EngineTab({
                 defaultValue={defaults.targetAfr}
                 idealMin={afrIdealMin}
                 idealMax={afrIdealMax}
-                hint={isBoosted ? 'Makin kecil = makin kaya (rich) & aman buat boost tinggi.' : 'Optimal tenaga NA biasanya 12.5–13.1 AFR.'}
+                hint={
+                  isBoosted
+                    ? (en ? 'Lower number = richer mixture and safer under high boost.' : 'Makin kecil = makin kaya (rich) & aman buat boost tinggi.')
+                    : (en ? 'Peak NA power is usually around 12.5–13.1 AFR.' : 'Optimal tenaga NA biasanya 12.5–13.1 AFR.')
+                }
                 onChange={(v) => onChange({ targetAfr: v })}
               />
               <SliderControl
@@ -229,7 +242,11 @@ export function EngineTab({
                 defaultValue={defaults.ignitionTimingDeg}
                 idealMin={isDiesel ? 10 : isBoosted ? 13 : 22}
                 idealMax={isDiesel ? 18 : isBoosted ? 19 : 30}
-                hint={`Setara ${timingDeltaFromStock >= 0 ? '+' : ''}${timingDeltaFromStock.toFixed(1)}° dari baseline stock di Fuel & Ignition.`}
+                hint={
+                  en
+                    ? `Equals ${timingDeltaFromStock >= 0 ? '+' : ''}${timingDeltaFromStock.toFixed(1)}° from stock baseline in Fuel & Ignition.`
+                    : `Setara ${timingDeltaFromStock >= 0 ? '+' : ''}${timingDeltaFromStock.toFixed(1)}° dari baseline stock di Fuel & Ignition.`
+                }
                 onChange={(v) => onChange({ ignitionTimingDeg: v })}
               />
               <SliderControl
@@ -251,15 +268,15 @@ export function EngineTab({
                 decimals={2}
                 unit="s"
                 defaultValue={defaults.rpmCutTime}
-                hint="Pendek (0.03–0.05 s) buat limiter rapat & cepat."
+                hint={en ? 'Keep short (0.03–0.05 s) for a crisp limiter bounce.' : 'Pendek (0.03–0.05 s) buat limiter rapat & cepat.'}
                 onChange={(v) => onChange({ rpmCutTime: v })}
               />
             </div>
 
             {/* Boost, Wastegate & Turbo Target RPM */}
             <div>
-              <div className="flex items-center justify-between gap-3 pb-2 border-b border-zinc-700 mb-1">
-                <h3 className="font-display font-semibold text-base text-zinc-100">
+              <div className="flex items-center justify-between gap-3 pb-2 border-b border-zinc-800 mb-1">
+                <h3 className="font-display font-semibold text-base text-zinc-50">
                   Boost, Wastegate & Anti-lag
                 </h3>
                 <label className="inline-flex items-center gap-2 text-xs text-zinc-200 cursor-pointer select-none">
@@ -275,7 +292,11 @@ export function EngineTab({
 
               {!isBoosted && !values.boostOverride ? (
                 <p className="text-xs text-zinc-400 py-4 leading-relaxed">
-                  Build kamu disetel sebagai <strong className="text-zinc-200">NA (tanpa turbo)</strong>. Aktifkan toggle <span className="text-orange-400">Overhaul boost override</span> di kanan atas kalau mau menyetel boost, wastegate, dan anti-lag.
+                  {en ? (
+                    <>This build is set as <strong className="text-zinc-200">NA (no turbo)</strong>. Turn on <span className="text-orange-400">Overhaul boost override</span> above to tune boost, wastegate, and anti-lag.</>
+                  ) : (
+                    <>Build kamu disetel sebagai <strong className="text-zinc-200">NA (tanpa turbo)</strong>. Aktifkan toggle <span className="text-orange-400">Overhaul boost override</span> di kanan atas kalau mau menyetel boost, wastegate, dan anti-lag.</>
+                  )}
                 </p>
               ) : (
                 <>
@@ -288,7 +309,7 @@ export function EngineTab({
                     decimals={2}
                     unit="Bar"
                     defaultValue={defaults.boostCutBar}
-                    hint="Set minimal 0.30 Bar di atas puncak boost-by-gear."
+                    hint={en ? 'Set at least 0.30 Bar above your highest boost-by-gear value.' : 'Set minimal 0.30 Bar di atas puncak boost-by-gear.'}
                     onChange={(v) => onChange({ boostCutBar: v })}
                   />
                   <SliderControl
@@ -310,7 +331,7 @@ export function EngineTab({
                     step={1000}
                     unit="rpm"
                     defaultValue={defaults.turboTargetRpm}
-                    hint="Sesuaikan spool target pada mod Turbo BeamNG (contoh: 20000 rpm)."
+                    hint={en ? 'Match the spool target in your BeamNG turbo mod (e.g. 20000 rpm).' : 'Sesuaikan spool target pada mod Turbo BeamNG (contoh: 20000 rpm).'}
                     onChange={(v) => onChange({ turboTargetRpm: v })}
                   />
                   <SliderControl
@@ -322,7 +343,7 @@ export function EngineTab({
                     decimals={2}
                     unit=""
                     defaultValue={defaults.maxAntiLagPower}
-                    hint={`Skala app 0.00–1.00 (≈ ${antiLagModSec} s pada slider RLS yang memakai satuan s).`}
+                    hint={en ? `App scale 0.00–1.00 (≈ ${antiLagModSec} s on RLS sliders using seconds).` : `Skala app 0.00–1.00 (≈ ${antiLagModSec} s pada slider RLS yang memakai satuan s).`}
                     onChange={(v) => onChange({ maxAntiLagPower: v })}
                   />
                 </>
@@ -334,18 +355,22 @@ export function EngineTab({
 
       {/* Boost by Gear panel (visible in Simple mode) */}
       {ecuMode === 'simple' && (isBoosted || values.boostOverride) && (
-        <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-700 mb-4">
+        <section className="cockpit-card p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-800 mb-4">
             <div>
-              <h3 className="font-display font-semibold text-base text-zinc-100">
-                Boost-by-Gear ({gearCount} Gigi Aktif)
+              <h3 className="font-display font-semibold text-base text-zinc-50">
+                {en ? `Boost-by-Gear (${gearCount} Active Gears)` : `Boost-by-Gear (${gearCount} Gigi Aktif)`}
               </h3>
               <p className="text-xs text-zinc-400">
-                Kurangi boost di gigi awal biar ban nggak selip pas launch. Untuk edit RPM map, buka mode <strong className="text-zinc-200">Advanced</strong>.
+                {en ? (
+                  <>Dial back boost in low gears to stop wheelspin off the line. Open <strong className="text-zinc-200">Advanced</strong> for the RPM map.</>
+                ) : (
+                  <>Kurangi boost di gigi awal biar ban nggak selip pas launch. Untuk edit RPM map, buka mode <strong className="text-zinc-200">Advanced</strong>.</>
+                )}
               </p>
             </div>
             <span className="font-mono tabular-nums text-xs text-zinc-300">
-              Puncak: {Math.max(...activeBoostGears).toFixed(2)} Bar · Cut: {values.boostCutBar.toFixed(2)} Bar
+              {en ? 'Peak' : 'Puncak'}: {Math.max(...activeBoostGears).toFixed(2)} Bar · Cut: {values.boostCutBar.toFixed(2)} Bar
             </span>
           </div>
 
@@ -355,8 +380,8 @@ export function EngineTab({
               return (
                 <div
                   key={idx}
-                  className={`bg-[#18181b] border rounded p-3 space-y-2 ${
-                    overCut ? 'border-red-500/80' : 'border-zinc-700'
+                  className={`cockpit-well p-3 space-y-2 ${
+                    overCut ? '!border-red-500/80' : ''
                   }`}
                 >
                   <div className="flex items-center justify-between text-xs">
@@ -373,7 +398,7 @@ export function EngineTab({
                   </div>
                   <input
                     type="range"
-                    aria-label={`Boost Gigi ${idx + 1}`}
+                    aria-label={en ? `Gear ${idx + 1} Boost` : `Boost Gigi ${idx + 1}`}
                     min={0}
                     max={4.0}
                     step={0.05}
@@ -397,12 +422,12 @@ export function EngineTab({
       {/* Decel / Overrun + Afterfire + Exhaust EQ */}
       <div className="grid xl:grid-cols-2 gap-6">
         <div className="space-y-6">
-          <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-700">
-              <h3 className="font-display font-semibold text-base text-zinc-100">
+          <section className="cockpit-card p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-800">
+              <h3 className="font-display font-semibold text-base text-zinc-50">
                 DECEL (Off-Throttle)
               </h3>
-              <div className="inline-flex items-center gap-1 p-0.5 rounded bg-[#121215] border border-zinc-700 text-xs">
+              <div className="inline-flex items-center gap-1 p-0.5 rounded bg-[#0c0c0f] border border-zinc-800 text-xs">
                 {(['stock', 'off', 'custom'] as DecelMode[]).map((mode) => (
                   <button
                     key={mode}
@@ -422,12 +447,18 @@ export function EngineTab({
 
             {values.decelMode === 'stock' && (
               <p className="text-xs text-zinc-400 py-2">
-                Perilaku lepas gas mengikuti setelan bawaan mesin (Stock). Pilih <strong className="text-zinc-200">Custom</strong> untuk atur Extra Fuel, Cut Delay, dan Spark Retard.
+                {en ? (
+                  <>Lift-off behavior uses the engine&apos;s stock tune. Select <strong className="text-zinc-200">Custom</strong> to adjust Extra Fuel, Cut Delay, and Spark Retard.</>
+                ) : (
+                  <>Perilaku lepas gas mengikuti setelan bawaan mesin (Stock). Pilih <strong className="text-zinc-200">Custom</strong> untuk atur Extra Fuel, Cut Delay, dan Spark Retard.</>
+                )}
               </p>
             )}
             {values.decelMode === 'off' && (
               <p className="text-xs text-zinc-400 py-2">
-                Fuel cut agresif saat lepas gas (hemat BBM, minim letupan overrun).
+                {en
+                  ? 'Aggressive fuel cut on lift-off (better fuel economy, minimal overrun pops).'
+                  : 'Fuel cut agresif saat lepas gas (hemat BBM, minim letupan overrun).'}
               </p>
             )}
             {values.decelMode === 'custom' && (
@@ -454,7 +485,7 @@ export function EngineTab({
                   defaultValue={defaults.decelCutDelay}
                   onChange={(v) => onChange({ decelCutDelay: v })}
                 />
-                <label className="flex items-center gap-2 py-2.5 border-b border-zinc-700/60 text-xs font-medium text-zinc-200 cursor-pointer">
+                <label className="flex items-center gap-2 py-2.5 border-b border-zinc-800/70 text-xs font-medium text-zinc-200 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={values.decelKeepFueling}
@@ -471,17 +502,17 @@ export function EngineTab({
                   step={1}
                   unit="°"
                   defaultValue={defaults.decelSparkRetard}
-                  hint="Di mod Fuel & Ignition tertulis 0°–20° retard; nilai negatif = retard makin kuat."
+                  hint={en ? 'Shown as 0°–20° retard in Fuel & Ignition; negative values retard spark further.' : 'Di mod Fuel & Ignition tertulis 0°–20° retard; nilai negatif = retard makin kuat.'}
                   onChange={(v) => onChange({ decelSparkRetard: v })}
                 />
               </div>
             )}
           </section>
 
-          <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5">
-            <div className="flex items-center gap-2 pb-2 border-b border-zinc-700 mb-2">
+          <section className="cockpit-card p-5">
+            <div className="flex items-center gap-2 pb-2 border-b border-zinc-800 mb-2">
               <Volume2 className="w-4 h-4 text-orange-400" />
-              <h3 className="font-display font-semibold text-base text-zinc-100">
+              <h3 className="font-display font-semibold text-base text-zinc-50">
                 Exhaust Sound EQ
               </h3>
             </div>
@@ -518,11 +549,11 @@ export function EngineTab({
           </section>
         </div>
 
-        <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5">
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-700 mb-2">
+        <section className="cockpit-card p-5">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-800 mb-2">
             <div className="flex items-center gap-2">
               <Flame className="w-4 h-4 text-orange-400" />
-              <h3 className="font-display font-semibold text-base text-zinc-100">
+              <h3 className="font-display font-semibold text-base text-zinc-50">
                 Afterfire (Amount, Time & Volume)
               </h3>
             </div>
@@ -539,9 +570,9 @@ export function EngineTab({
               <button
                 type="button"
                 onClick={() => setPopPulse((n) => n + 1)}
-                className="px-2.5 py-1 text-[11px] font-semibold rounded bg-orange-500/15 border border-orange-500/60 text-orange-300 hover:bg-orange-500 hover:text-[#18181b] transition-colors cursor-pointer"
+                className="px-2.5 py-1 text-[11px] font-semibold rounded bg-orange-500/15 border border-orange-500/60 text-orange-300 hover:bg-orange-500 hover:text-[#101013] transition-colors cursor-pointer"
               >
-                Tes Letupan
+                {en ? 'Test Pop' : 'Tes Letupan'}
               </button>
             </div>
           </div>
@@ -576,7 +607,7 @@ export function EngineTab({
             decimals={1}
             unit="%"
             defaultValue={defaults.afterfireTime}
-            hint="Sesuai tampilan UI BeamNG yang memakai satuan % (contoh: 1.8%)."
+            hint={en ? 'Matches BeamNG UI percentage display (e.g. 1.8%).' : 'Sesuai tampilan UI BeamNG yang memakai satuan % (contoh: 1.8%).'}
             onChange={(v) => onChange({ afterfireTime: v })}
           />
           <SliderControl

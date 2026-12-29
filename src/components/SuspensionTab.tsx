@@ -3,6 +3,7 @@ import { Activity, RotateCcw } from 'lucide-react';
 import { getGoalTargetBands } from '../data/presets';
 import { SuspensionTune, VehicleSetup } from '../types/tuning';
 import { sampleCoiloverBounce } from '../utils/dragBenchmark';
+import { useI18n } from '../i18n/I18nContext';
 import { SliderControl } from './SliderControl';
 
 interface SuspensionTabProps {
@@ -75,6 +76,8 @@ export function SuspensionTab({
   onChange,
   onReset,
 }: SuspensionTabProps) {
+  const { lang } = useI18n();
+  const en = lang === 'en';
   const bands = getGoalTargetBands(setup.goal, setup.drivetrain);
   const totalSpring = Math.max(1, values.springFront + values.springRear);
   const frontBiasPct = Math.round((values.springFront / totalSpring) * 100);
@@ -119,46 +122,50 @@ export function SuspensionTab({
   return (
     <div className="space-y-6">
       {/* Header strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-700">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-800">
         <div>
-          <h2 className="font-display text-xl font-bold text-zinc-100">
-            Suspensi & Tekanan Ban
+          <h2 className="font-display text-xl font-bold text-zinc-50">
+            {en ? 'Suspension & Tire Pressure' : 'Suspensi & Tekanan Ban'}
           </h2>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Garis hijau di belakang slider menandai rentang optimal untuk build ini.
+            {en
+              ? 'The green band behind each slider marks the target range for this build.'
+              : 'Garis hijau di belakang slider menandai rentang optimal untuk build ini.'}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={triggerBounce}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded bg-orange-500/15 border border-orange-500/70 text-orange-300 hover:bg-orange-500 hover:text-[#18181b] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded bg-orange-500/15 border border-orange-500/70 text-orange-300 hover:bg-orange-500 hover:text-[#101013] transition-colors cursor-pointer"
           >
             <Activity className="w-3.5 h-3.5" />
-            {bouncing ? 'Menguji Redaman...' : 'Test Bump Suspensi'}
+            {bouncing
+              ? (en ? 'Testing Damping...' : 'Menguji Redaman...')
+              : (en ? 'Test Bump Response' : 'Test Bump Suspensi')}
           </button>
           <button
             type="button"
             onClick={onReset}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-600 text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-700 bg-[#1a1a20] text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            Reset Suspensi & Ban
+            {en ? 'Reset Suspension' : 'Reset Suspensi & Ban'}
           </button>
         </div>
       </div>
 
       {/* Live Coilover & Balance Visualizer */}
-      <div className="grid md:grid-cols-12 gap-4 bg-[#121215] border border-zinc-700 rounded-md p-4 items-center">
+      <div className="cockpit-well grid md:grid-cols-12 gap-4 p-4 items-center">
         <div className="md:col-span-5 flex items-center justify-around border-b md:border-b-0 md:border-r border-zinc-800 pb-3 md:pb-0 md:pr-4">
           <CoiloverSvg
-            label={`Depan · ${values.tirePressureFront.toFixed(1)} PSI`}
+            label={`${en ? 'Front' : 'Depan'} · ${values.tirePressureFront.toFixed(1)} PSI`}
             offsetMm={frontOffset}
             heightM={values.heightFront}
             pressurePsi={values.tirePressureFront}
           />
           <CoiloverSvg
-            label={`Belakang · ${values.tirePressureRear.toFixed(1)} PSI`}
+            label={`${en ? 'Rear' : 'Belakang'} · ${values.tirePressureRear.toFixed(1)} PSI`}
             offsetMm={rearOffset}
             heightM={values.heightRear}
             pressurePsi={values.tirePressureRear}
@@ -167,34 +174,42 @@ export function SuspensionTab({
 
         <div className="md:col-span-7 grid sm:grid-cols-3 gap-4">
           <div>
-            <span className="text-xs text-zinc-400 block">Distribusi Spring</span>
+            <span className="text-xs text-zinc-400 block">
+              {en ? 'Spring Bias' : 'Distribusi Spring'}
+            </span>
             <div className="mt-1 flex items-baseline gap-2 font-mono tabular-nums">
-              <span className="text-lg font-bold text-zinc-100">
+              <span className="text-lg font-bold text-zinc-50">
                 {frontBiasPct}% / {rearBiasPct}%
               </span>
             </div>
             <div className="mt-2 h-2 bg-zinc-800 rounded overflow-hidden flex">
               <div className="bg-orange-500 h-full transition-all duration-200" style={{ width: `${frontBiasPct}%` }} />
-              <div className="bg-zinc-500 h-full flex-1" />
+              <div className="bg-zinc-600 h-full flex-1" />
             </div>
-            <span className="text-[11px] text-zinc-500 block mt-1">Depan / Belakang</span>
+            <span className="text-[11px] text-zinc-500 block mt-1">
+              {en ? 'Front / Rear' : 'Depan / Belakang'}
+            </span>
           </div>
 
           <div>
-            <span className="text-xs text-zinc-400 block">Rebound / Bump D</span>
+            <span className="text-xs text-zinc-400 block">
+              {en ? 'Rebound / Bump F' : 'Rebound / Bump D'}
+            </span>
             <div className="mt-1 flex items-baseline gap-2 font-mono tabular-nums">
-              <span className="text-lg font-bold text-zinc-100">
+              <span className="text-lg font-bold text-zinc-50">
                 {values.bumpFront > 0 ? (values.reboundFront / values.bumpFront).toFixed(2) : '0.00'}×
               </span>
             </div>
             <span className="text-[11px] text-zinc-400 block">Ideal 1.3–1.8×</span>
             <span className="text-[11px] text-zinc-500">
-              Belakang: {values.bumpRear > 0 ? (values.reboundRear / values.bumpRear).toFixed(2) : '0.00'}×
+              {en ? 'Rear' : 'Belakang'}: {values.bumpRear > 0 ? (values.reboundRear / values.bumpRear).toFixed(2) : '0.00'}×
             </span>
           </div>
 
           <div>
-            <span className="text-xs text-zinc-400 block">Selisih Ban (D - B)</span>
+            <span className="text-xs text-zinc-400 block">
+              {en ? 'PSI Split (F - R)' : 'Selisih Ban (D - B)'}
+            </span>
             <div className="mt-1 flex items-baseline gap-2 font-mono tabular-nums">
               <span
                 className={`text-lg font-bold ${
@@ -212,8 +227,8 @@ export function SuspensionTab({
             </span>
             <span className="text-[11px] text-zinc-500">
               {setup.drivetrain === 'awd' || setup.drivetrain === '4wd'
-                ? `${setup.drivetrain.toUpperCase()} peka selisih`
-                : `Mode ${setup.drivetrain.toUpperCase()}`}
+                ? (en ? `${setup.drivetrain.toUpperCase()} is sensitive to split` : `${setup.drivetrain.toUpperCase()} peka selisih`)
+                : (en ? `${setup.drivetrain.toUpperCase()} mode` : `Mode ${setup.drivetrain.toUpperCase()}`)}
             </span>
           </div>
         </div>
@@ -221,13 +236,13 @@ export function SuspensionTab({
 
       {/* Front & Rear columns */}
       <div className="grid xl:grid-cols-2 gap-6">
-        {/* DEPAN */}
-        <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5">
-          <h3 className="font-display font-semibold text-base text-zinc-100 pb-2 border-b border-zinc-700 mb-2">
-            Poros Depan (Front)
+        {/* FRONT */}
+        <section className="cockpit-card p-5">
+          <h3 className="font-display font-semibold text-base text-zinc-50 pb-2 border-b border-zinc-800 mb-2">
+            {en ? 'Front Axle' : 'Poros Depan (Front)'}
           </h3>
           <SliderControl
-            label="Spring Rate Depan"
+            label={en ? 'Front Spring Rate' : 'Spring Rate Depan'}
             value={values.springFront}
             min={bands.springFront.min}
             max={bands.springFront.max}
@@ -239,7 +254,7 @@ export function SuspensionTab({
             onChange={(v) => onChange({ springFront: v })}
           />
           <SliderControl
-            label="Bump Damping Depan"
+            label={en ? 'Front Bump Damping' : 'Bump Damping Depan'}
             value={values.bumpFront}
             min={bands.bumpFront.min}
             max={bands.bumpFront.max}
@@ -251,7 +266,7 @@ export function SuspensionTab({
             onChange={(v) => onChange({ bumpFront: v })}
           />
           <SliderControl
-            label="Rebound Damping Depan"
+            label={en ? 'Front Rebound Damping' : 'Rebound Damping Depan'}
             value={values.reboundFront}
             min={bands.reboundFront.min}
             max={bands.reboundFront.max}
@@ -263,7 +278,7 @@ export function SuspensionTab({
             onChange={(v) => onChange({ reboundFront: v })}
           />
           <SliderControl
-            label="Spring Height Depan"
+            label={en ? 'Front Spring Height' : 'Spring Height Depan'}
             value={values.heightFront}
             min={bands.heightFront.min}
             max={bands.heightFront.max}
@@ -276,7 +291,7 @@ export function SuspensionTab({
             onChange={(v) => onChange({ heightFront: v })}
           />
           <SliderControl
-            label="Tekanan Ban Depan"
+            label={en ? 'Front Tire Pressure' : 'Tekanan Ban Depan'}
             value={values.tirePressureFront}
             min={bands.tirePressureFront.min}
             max={bands.tirePressureFront.max}
@@ -289,7 +304,7 @@ export function SuspensionTab({
             onChange={(v) => onChange({ tirePressureFront: v })}
           />
           <SliderControl
-            label="Wheel Offset Depan"
+            label={en ? 'Front Wheel Offset' : 'Wheel Offset Depan'}
             value={values.wheelOffsetFront}
             min={-0.08}
             max={0.1}
@@ -297,18 +312,18 @@ export function SuspensionTab({
             decimals={3}
             unit="+m"
             defaultValue={defaults.wheelOffsetFront}
-            hint="Lebar jejak roda depan (+ = lebih keluar fender)."
+            hint={en ? 'Front track width (+ pushes wheels out toward fender).' : 'Lebar jejak roda depan (+ = lebih keluar fender).'}
             onChange={(v) => onChange({ wheelOffsetFront: v })}
           />
         </section>
 
-        {/* BELAKANG */}
-        <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5">
-          <h3 className="font-display font-semibold text-base text-zinc-100 pb-2 border-b border-zinc-700 mb-2">
-            Poros Belakang (Rear)
+        {/* REAR */}
+        <section className="cockpit-card p-5">
+          <h3 className="font-display font-semibold text-base text-zinc-50 pb-2 border-b border-zinc-800 mb-2">
+            {en ? 'Rear Axle' : 'Poros Belakang (Rear)'}
           </h3>
           <SliderControl
-            label="Spring Rate Belakang"
+            label={en ? 'Rear Spring Rate' : 'Spring Rate Belakang'}
             value={values.springRear}
             min={bands.springRear.min}
             max={bands.springRear.max}
@@ -320,7 +335,7 @@ export function SuspensionTab({
             onChange={(v) => onChange({ springRear: v })}
           />
           <SliderControl
-            label="Bump Damping Belakang"
+            label={en ? 'Rear Bump Damping' : 'Bump Damping Belakang'}
             value={values.bumpRear}
             min={bands.bumpRear.min}
             max={bands.bumpRear.max}
@@ -332,7 +347,7 @@ export function SuspensionTab({
             onChange={(v) => onChange({ bumpRear: v })}
           />
           <SliderControl
-            label="Rebound Damping Belakang"
+            label={en ? 'Rear Rebound Damping' : 'Rebound Damping Belakang'}
             value={values.reboundRear}
             min={bands.reboundRear.min}
             max={bands.reboundRear.max}
@@ -344,7 +359,7 @@ export function SuspensionTab({
             onChange={(v) => onChange({ reboundRear: v })}
           />
           <SliderControl
-            label="Spring Height Belakang"
+            label={en ? 'Rear Spring Height' : 'Spring Height Belakang'}
             value={values.heightRear}
             min={bands.heightRear.min}
             max={bands.heightRear.max}
@@ -357,7 +372,7 @@ export function SuspensionTab({
             onChange={(v) => onChange({ heightRear: v })}
           />
           <SliderControl
-            label="Tekanan Ban Belakang"
+            label={en ? 'Rear Tire Pressure' : 'Tekanan Ban Belakang'}
             value={values.tirePressureRear}
             min={bands.tirePressureRear.min}
             max={bands.tirePressureRear.max}
@@ -370,7 +385,7 @@ export function SuspensionTab({
             onChange={(v) => onChange({ tirePressureRear: v })}
           />
           <SliderControl
-            label="Wheel Offset Belakang"
+            label={en ? 'Rear Wheel Offset' : 'Wheel Offset Belakang'}
             value={values.wheelOffsetRear}
             min={-0.08}
             max={0.1}
@@ -378,7 +393,7 @@ export function SuspensionTab({
             decimals={3}
             unit="+m"
             defaultValue={defaults.wheelOffsetRear}
-            hint="Lebar jejak roda belakang (+ = lebih keluar fender)."
+            hint={en ? 'Rear track width (+ pushes wheels out toward fender).' : 'Lebar jejak roda belakang (+ = lebih keluar fender).'}
             onChange={(v) => onChange({ wheelOffsetRear: v })}
           />
         </section>

@@ -17,6 +17,7 @@ import {
   calcTireCircumferenceFromSpec,
   resizeGearRatios,
 } from '../utils/physics';
+import { useI18n } from '../i18n/I18nContext';
 import { SliderControl } from './SliderControl';
 
 interface TransmissionTabProps {
@@ -39,6 +40,9 @@ export function TransmissionTab({
   onChangeDifferentials,
   onReset,
 }: TransmissionTabProps) {
+  const { lang } = useI18n();
+  const en = lang === 'en';
+  const locale = en ? 'en-US' : 'id-ID';
   const [tireWidth, setTireWidth] = useState(245);
   const [tireAspect, setTireAspect] = useState(40);
   const [tireRim, setTireRim] = useState(18);
@@ -120,37 +124,39 @@ export function TransmissionTab({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-700">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-800">
         <div>
-          <h2 className="font-display text-xl font-bold text-zinc-100">
-            Transmisi & Kalkulator Rasio Gigi Dinamis
+          <h2 className="font-display text-xl font-bold text-zinc-50">
+            {en ? 'Transmission & Gear Ratio Calculator' : 'Transmisi & Kalkulator Rasio Gigi Dinamis'}
           </h2>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Hitung kecepatan puncak per gigi & RPM drop pakai rumus fisika rotasi (2–18 speed).
+            {en
+              ? 'Calculate top speed per gear and upshift RPM drop across 2–18 speeds.'
+              : 'Hitung kecepatan puncak per gigi & RPM drop pakai rumus fisika rotasi (2–18 speed).'}
           </p>
         </div>
         <button
           type="button"
           onClick={onReset}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-600 text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-700 bg-[#1a1a20] text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
-          Reset Transmisi
+          {en ? 'Reset Transmission' : 'Reset Transmisi'}
         </button>
       </div>
 
       {/* Selector panel */}
-      <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5 space-y-5">
+      <section className="cockpit-card p-5 space-y-5">
         <div className="grid md:grid-cols-2 lg:grid-cols-5 gap-4">
           <div>
             <label htmlFor="trans-type-select" className="block text-xs font-medium text-zinc-300 mb-1.5">
-              Jenis Transmisi
+              {en ? 'Transmission Type' : 'Jenis Transmisi'}
             </label>
             <select
               id="trans-type-select"
               value={values.type}
               onChange={(e) => handleTypeChange(e.target.value as TransmissionType)}
-              className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 text-xs text-zinc-100 focus:border-orange-500 outline-none cursor-pointer"
+              className="w-full h-9 px-2.5 rounded bg-[#0c0c0f] border border-zinc-700 text-xs text-zinc-100 focus:border-orange-500 outline-none cursor-pointer"
             >
               {TRANSMISSION_TYPE_OPTIONS.map((opt) => (
                 <option key={opt.id} value={opt.id}>
@@ -162,13 +168,13 @@ export function TransmissionTab({
 
           <div>
             <label htmlFor="gear-count-select" className="block text-xs font-medium text-zinc-300 mb-1.5">
-              Jumlah Gigi
+              {en ? 'Gear Count' : 'Jumlah Gigi'}
             </label>
             <select
               id="gear-count-select"
               value={values.gearCount}
               onChange={(e) => handleGearCountChange(Number(e.target.value) as GearCount)}
-              className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 text-sm font-mono text-zinc-100 focus:border-orange-500 outline-none cursor-pointer"
+              className="w-full h-9 px-3 rounded bg-[#0c0c0f] border border-zinc-700 text-sm font-mono text-zinc-100 focus:border-orange-500 outline-none cursor-pointer"
             >
               {GEAR_COUNT_OPTIONS.map((g) => (
                 <option key={g} value={g}>
@@ -218,7 +224,7 @@ export function TransmissionTab({
 
           <div>
             <label htmlFor="tire-circ-input" className="block text-xs font-medium text-zinc-300 mb-1.5">
-              Keliling Ban (meter)
+              {en ? 'Tire Circumference (m)' : 'Keliling Ban (meter)'}
             </label>
             <input
               id="tire-circ-input"
@@ -278,7 +284,7 @@ export function TransmissionTab({
 
           <div>
             <label htmlFor="cruise-speed-input" className="block text-xs font-medium text-zinc-300 mb-1.5">
-              Kecepatan Cruise (km/h)
+              {en ? 'Cruise Speed (km/h)' : 'Kecepatan Cruise (km/h)'}
             </label>
             <input
               id="cruise-speed-input"
@@ -291,13 +297,13 @@ export function TransmissionTab({
                 const v = Number(e.target.value);
                 if (Number.isFinite(v) && v > 0) onChange({ cruiseSpeedKmh: v });
               }}
-              className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 text-sm font-mono tabular-nums text-zinc-100 focus:border-orange-500 outline-none"
+              className="w-full h-9 px-3 rounded bg-[#0c0c0f] border border-zinc-700 text-sm font-mono tabular-nums text-zinc-100 focus:border-orange-500 outline-none"
             />
           </div>
 
           <div>
             <label htmlFor="cargo-weight-input" className="block text-xs font-medium text-zinc-300 mb-1.5">
-              Bobot Kargo (ton) {setup.goal === 'daily_cargo' ? '· Dievaluasi' : ''}
+              {en ? 'Cargo Weight (tons)' : 'Bobot Kargo (ton)'} {setup.goal === 'daily_cargo' ? (en ? '· Active' : '· Dievaluasi') : ''}
             </label>
             <input
               id="cargo-weight-input"
@@ -315,45 +321,45 @@ export function TransmissionTab({
           </div>
         </div>
 
-        {/* Helper hitung keliling ban dari ukuran metrik */}
-        <div className="pt-4 border-t border-zinc-700 flex flex-wrap items-end gap-3">
+        {/* Tire circumference helper */}
+        <div className="pt-4 border-t border-zinc-800 flex flex-wrap items-end gap-3">
           <span className="text-xs text-zinc-400 mr-1 pb-2">
-            Hitung keliling ban:
+            {en ? 'Calc circumference:' : 'Hitung keliling ban:'}
           </span>
           <div className="flex items-center gap-1.5">
             <input
               type="number"
-              aria-label="Lebar ban mm"
+              aria-label={en ? 'Tire width mm' : 'Lebar ban mm'}
               value={tireWidth}
               onChange={(e) => setTireWidth(Number(e.target.value))}
-              className="w-16 h-8 px-2 rounded bg-[#121215] border border-zinc-700 text-xs font-mono text-zinc-100"
+              className="w-16 h-8 px-2 rounded bg-[#0c0c0f] border border-zinc-700 text-xs font-mono text-zinc-100"
             />
             <span className="text-zinc-500 text-xs">/</span>
             <input
               type="number"
-              aria-label="Aspek rasio ban persen"
+              aria-label={en ? 'Tire aspect ratio percent' : 'Aspek rasio ban persen'}
               value={tireAspect}
               onChange={(e) => setTireAspect(Number(e.target.value))}
-              className="w-14 h-8 px-2 rounded bg-[#121215] border border-zinc-700 text-xs font-mono text-zinc-100"
+              className="w-14 h-8 px-2 rounded bg-[#0c0c0f] border border-zinc-700 text-xs font-mono text-zinc-100"
             />
             <span className="text-zinc-500 text-xs">R</span>
             <input
               type="number"
-              aria-label="Diameter velg inci"
+              aria-label={en ? 'Rim diameter inches' : 'Diameter velg inci'}
               value={tireRim}
               onChange={(e) => setTireRim(Number(e.target.value))}
-              className="w-14 h-8 px-2 rounded bg-[#121215] border border-zinc-700 text-xs font-mono text-zinc-100"
+              className="w-14 h-8 px-2 rounded bg-[#0c0c0f] border border-zinc-700 text-xs font-mono text-zinc-100"
             />
           </div>
           <button
             type="button"
             onClick={applyTireCalc}
-            className="h-8 px-3 rounded text-xs font-medium bg-zinc-700 hover:bg-zinc-600 text-zinc-100 transition-colors cursor-pointer"
+            className="h-8 px-3 rounded text-xs font-medium bg-zinc-800 border border-zinc-700 hover:border-orange-500 text-zinc-100 transition-colors cursor-pointer"
           >
-            Pakai Ukuran Ban
+            {en ? 'Apply Tire Size' : 'Pakai Ukuran Ban'}
           </button>
           <span className="text-xs text-zinc-400 font-mono pb-1.5 ml-auto">
-            Speed = (RPM × {values.tireCircumferenceM} × 60) / (Gigi × {values.finalDrive} × 1000)
+            Speed = (RPM × {values.tireCircumferenceM} × 60) / ({en ? 'Gear' : 'Gigi'} × {values.finalDrive} × 1000)
           </span>
         </div>
 
@@ -433,7 +439,7 @@ export function TransmissionTab({
 
               <div>
                 <label htmlFor="crawler-ratio-input" className="block text-xs text-zinc-400 mb-1.5">
-                  Rasio Crawler Gear (C)
+                  {en ? 'Crawler Gear Ratio (C)' : 'Rasio Crawler Gear (C)'}
                 </label>
                 <input
                   id="crawler-ratio-input"
@@ -450,11 +456,11 @@ export function TransmissionTab({
                       });
                     }
                   }}
-                  className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 text-sm font-mono text-zinc-100"
+                  className="w-full h-9 px-3 rounded bg-[#0c0c0f] border border-zinc-700 text-sm font-mono text-zinc-100"
                 />
               </div>
 
-              <label className="flex items-center gap-2 h-9 px-3 rounded bg-[#121215] border border-zinc-700 text-xs text-zinc-200 cursor-pointer">
+              <label className="flex items-center gap-2 h-9 px-3 rounded bg-[#0c0c0f] border border-zinc-700 text-xs text-zinc-200 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={values.heavyTruck.useCrawler}
@@ -465,7 +471,7 @@ export function TransmissionTab({
                   }
                   className="accent-orange-500 w-4 h-4 cursor-pointer"
                 />
-                Aktifkan Crawler Gear (C)
+                {en ? 'Enable Crawler Gear (C)' : 'Aktifkan Crawler Gear (C)'}
               </label>
             </div>
           </div>
@@ -473,10 +479,12 @@ export function TransmissionTab({
       </section>
 
       {/* Summary KPI strip */}
-      <div className="grid sm:grid-cols-3 gap-3 bg-[#121215] border border-zinc-700 rounded-md p-4">
+      <div className="cockpit-well grid sm:grid-cols-3 gap-3 p-4">
         <div>
-          <span className="text-xs text-zinc-400 block">Total Reduksi Gigi 1</span>
-          <div className="mt-1 font-mono tabular-nums text-lg font-bold text-zinc-100">
+          <span className="text-xs text-zinc-400 block">
+            {en ? '1st-Gear Total Reduction' : 'Total Reduksi Gigi 1'}
+          </span>
+          <div className="mt-1 font-mono tabular-nums text-lg font-bold text-zinc-50">
             {((firstForward?.effectiveRatio ?? 1) * values.finalDrive).toFixed(2)}:1
           </div>
           <span className="text-[11px] text-zinc-400">
@@ -485,36 +493,40 @@ export function TransmissionTab({
         </div>
 
         <div>
-          <span className="text-xs text-zinc-400 block">RPM Cruise ({values.cruiseSpeedKmh} km/h)</span>
+          <span className="text-xs text-zinc-400 block">
+            {en ? `Cruise RPM (${values.cruiseSpeedKmh} km/h)` : `RPM Cruise (${values.cruiseSpeedKmh} km/h)`}
+          </span>
           <div className="mt-1 font-mono tabular-nums text-lg font-bold text-emerald-400">
-            {cruiseRpm.toLocaleString('id-ID')} RPM
+            {cruiseRpm.toLocaleString(locale)} RPM
           </div>
           <span className="text-[11px] text-zinc-400">
-            Gigi {topRow?.gearLabel} ({topRow?.effectiveRatio.toFixed(2)})
+            {en ? 'Gear' : 'Gigi'} {topRow?.gearLabel} ({topRow?.effectiveRatio.toFixed(2)})
           </span>
         </div>
 
         <div>
-          <span className="text-xs text-zinc-400 block">Top Speed Teoritis</span>
+          <span className="text-xs text-zinc-400 block">
+            {en ? 'Theoretical Top Speed' : 'Top Speed Teoritis'}
+          </span>
           <div className="mt-1 font-mono tabular-nums text-lg font-bold text-orange-400">
             {topRow?.maxSpeedKmh ?? 0} km/h
           </div>
           <span className="text-[11px] text-zinc-400">
-            {topRow?.maxSpeedMph ?? 0} mph @ {values.redlineRpm.toLocaleString('id-ID')} RPM
+            {topRow?.maxSpeedMph ?? 0} mph @ {values.redlineRpm.toLocaleString(locale)} RPM
           </span>
         </div>
       </div>
 
       {/* SVG Sawtooth RPM vs Speed Chart */}
-      <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5">
-        <h3 className="font-display font-semibold text-sm text-zinc-100 mb-3">
-          Grafik Kecepatan vs RPM per Gigi
+      <section className="cockpit-card p-5">
+        <h3 className="font-display font-semibold text-sm text-zinc-50 mb-3">
+          {en ? 'Speed vs RPM per Gear' : 'Grafik Kecepatan vs RPM per Gigi'}
         </h3>
         <div className="overflow-x-auto">
           <svg
             viewBox={`0 0 ${chartW} ${chartH}`}
             className="w-full min-w-[520px] h-auto"
-            aria-label="Grafik sawtooth RPM terhadap kecepatan untuk tiap gigi"
+            aria-label={en ? 'RPM vs speed sawtooth chart per gear' : 'Grafik sawtooth RPM terhadap kecepatan untuk tiap gigi'}
           >
             {/* Grid lines */}
             {[0.25, 0.5, 0.75, 1].map((t) => {
@@ -594,32 +606,34 @@ export function TransmissionTab({
       </section>
 
       {/* Dynamic Ratio Table */}
-      <section className="bg-[#27272a] border border-zinc-700 rounded-md overflow-hidden">
-        <div className="px-5 py-3 border-b border-zinc-700 flex items-center justify-between">
-          <h3 className="font-display font-semibold text-sm text-zinc-100">
-            Tabel Rasio Gigi ({values.gearCount} Speed{values.type === 'heavy_truck' && values.heavyTruck.useCrawler ? ' + Crawler' : ''})
+      <section className="cockpit-card overflow-hidden">
+        <div className="px-5 py-3 border-b border-zinc-800 flex items-center justify-between">
+          <h3 className="font-display font-semibold text-sm text-zinc-50">
+            {en ? 'Gear Ratio Table' : 'Tabel Rasio Gigi'} ({values.gearCount} Speed{values.type === 'heavy_truck' && values.heavyTruck.useCrawler ? ' + Crawler' : ''})
           </h3>
           <span className="text-xs text-zinc-400">
-            Ubah angka rasio langsung untuk recalc real-time
+            {en ? 'Edit ratios directly for live recalculation' : 'Ubah angka rasio langsung untuk recalc real-time'}
           </span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="bg-[#18181b] text-xs text-zinc-400 border-b border-zinc-700">
+            <thead className="bg-[#141418] text-xs text-zinc-400 border-b border-zinc-800">
               <tr>
-                <th className="py-2.5 px-4 text-left font-medium">Gigi</th>
-                <th className="py-2.5 px-4 text-left font-medium">Rasio Input</th>
-                <th className="py-2.5 px-4 text-right font-medium">Rasio Efektif</th>
+                <th className="py-2.5 px-4 text-left font-medium">{en ? 'Gear' : 'Gigi'}</th>
+                <th className="py-2.5 px-4 text-left font-medium">{en ? 'Ratio' : 'Rasio Input'}</th>
+                <th className="py-2.5 px-4 text-right font-medium">{en ? 'Effective' : 'Rasio Efektif'}</th>
                 <th className="py-2.5 px-4 text-right font-medium">Max km/h</th>
                 <th className="py-2.5 px-4 text-right font-medium">Max mph</th>
-                <th className="py-2.5 px-4 text-right font-medium">Upshift Drop (dari {values.shiftRpm})</th>
+                <th className="py-2.5 px-4 text-right font-medium">
+                  {en ? `Upshift Drop (from ${values.shiftRpm})` : `Upshift Drop (dari ${values.shiftRpm})`}
+                </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-700/60 font-mono tabular-nums text-xs">
+            <tbody className="divide-y divide-zinc-800/70 font-mono tabular-nums text-xs">
               {gearTable.map((row) => (
-                <tr key={row.gearLabel} className="hover:bg-zinc-700/30">
+                <tr key={row.gearLabel} className="hover:bg-zinc-800/35">
                   <td className="py-2 px-4 font-display font-semibold text-zinc-100">
-                    {row.isCrawler ? 'C (Crawler)' : `Gigi ${row.gearLabel}`}
+                    {row.isCrawler ? 'C (Crawler)' : `${en ? 'Gear' : 'Gigi'} ${row.gearLabel}`}
                   </td>
                   <td className="py-2 px-4">
                     {row.isCrawler ? (
@@ -627,7 +641,7 @@ export function TransmissionTab({
                     ) : (
                       <input
                         type="number"
-                        aria-label={`Rasio Gigi ${row.gearLabel}`}
+                        aria-label={en ? `Gear ${row.gearLabel} Ratio` : `Rasio Gigi ${row.gearLabel}`}
                         step={0.01}
                         min={0.3}
                         max={25}
@@ -635,7 +649,7 @@ export function TransmissionTab({
                         onChange={(e) =>
                           handleRatioChange(row.gearNumber - 1, Number(e.target.value))
                         }
-                        className="w-20 h-7 px-2 rounded bg-[#121215] border border-zinc-700 text-zinc-100 focus:border-orange-500 outline-none"
+                        className="w-20 h-7 px-2 rounded bg-[#0c0c0f] border border-zinc-700 text-zinc-100 focus:border-orange-500 outline-none"
                       />
                     )}
                   </td>
@@ -651,23 +665,23 @@ export function TransmissionTab({
                   <td className="py-2 px-4 text-right text-zinc-300">
                     {row.upshiftDropRpm !== null && row.rpmDelta !== null ? (
                       <span>
-                        {row.upshiftDropRpm.toLocaleString('id-ID')} RPM{' '}
-                        <span className="text-zinc-500">(-{row.rpmDelta.toLocaleString('id-ID')})</span>
+                        {row.upshiftDropRpm.toLocaleString(locale)} RPM{' '}
+                        <span className="text-zinc-500">(-{row.rpmDelta.toLocaleString(locale)})</span>
                       </span>
                     ) : (
-                      <span className="text-zinc-500">Gigi tertinggi</span>
+                      <span className="text-zinc-500">{en ? 'Top gear' : 'Gigi tertinggi'}</span>
                     )}
                   </td>
                 </tr>
               ))}
-              <tr className="hover:bg-zinc-700/30 bg-[#18181b]/40">
+              <tr className="hover:bg-zinc-800/35 bg-[#141418]/60">
                 <td className="py-2 px-4 font-display font-semibold text-zinc-300">
                   R (Reverse)
                 </td>
                 <td className="py-2 px-4">
                   <input
                     type="number"
-                    aria-label="Rasio Gigi Reverse"
+                    aria-label={en ? 'Reverse Gear Ratio' : 'Rasio Gigi Reverse'}
                     step={0.05}
                     min={1.0}
                     max={8.0}
@@ -676,7 +690,7 @@ export function TransmissionTab({
                       const v = Number(e.target.value);
                       if (Number.isFinite(v) && v > 0) onChange({ reverseRatio: Number(v.toFixed(2)) });
                     }}
-                    className="w-20 h-7 px-2 rounded bg-[#121215] border border-zinc-700 text-zinc-100 focus:border-orange-500 outline-none"
+                    className="w-20 h-7 px-2 rounded bg-[#0c0c0f] border border-zinc-700 text-zinc-100 focus:border-orange-500 outline-none"
                   />
                 </td>
                 <td className="py-2 px-4 text-right text-zinc-400">
@@ -684,7 +698,7 @@ export function TransmissionTab({
                 </td>
                 <td className="py-2 px-4 text-right text-zinc-500">—</td>
                 <td className="py-2 px-4 text-right text-zinc-500">—</td>
-                <td className="py-2 px-4 text-right text-zinc-500">Gigi mundur</td>
+                <td className="py-2 px-4 text-right text-zinc-500">{en ? 'Reverse' : 'Gigi mundur'}</td>
               </tr>
             </tbody>
           </table>
@@ -692,45 +706,56 @@ export function TransmissionTab({
       </section>
 
       {/* Race / Adjustable Differentials */}
-      <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-700">
+      <section className="cockpit-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-800">
           <div className="flex items-start gap-2.5">
             <Sliders className="w-4 h-4 text-orange-400 shrink-0 mt-0.5" />
             <div>
-              <h3 className="font-display font-semibold text-base text-zinc-100">
+              <h3 className="font-display font-semibold text-base text-zinc-50">
                 Differentials (Race / Adjustable LSD) — {setup.drivetrain.toUpperCase()}
               </h3>
               <p className="text-xs text-zinc-400 mt-0.5">
                 {setup.drivetrain === 'awd' || setup.drivetrain === '4wd'
-                  ? 'Aktifkan jika mobil sudah dipasang Race / Adjustable Differential di BeamNG. Diff standar (non-race) tidak punya slider custom.'
-                  : 'Opsional untuk FWD/RWD — nyalakan hanya jika mobil sudah pakai Race LSD yang bisa disetel manual.'}
+                  ? (en
+                      ? 'Enable only if you installed a Race / Adjustable Differential in BeamNG. Stock diffs do not expose custom sliders.'
+                      : 'Aktifkan jika mobil sudah dipasang Race / Adjustable Differential di BeamNG. Diff standar (non-race) tidak punya slider custom.')
+                  : (en
+                      ? 'Optional for FWD/RWD — turn on only if the car runs an adjustable Race LSD.'
+                      : 'Opsional untuk FWD/RWD — nyalakan hanya jika mobil sudah pakai Race LSD yang bisa disetel manual.')}
               </p>
             </div>
           </div>
 
-          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded bg-[#121215] border border-zinc-700 text-xs font-medium text-zinc-100 cursor-pointer select-none shrink-0">
+          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded bg-[#0c0c0f] border border-zinc-700 text-xs font-medium text-zinc-100 cursor-pointer select-none shrink-0">
             <input
               type="checkbox"
               checked={differentials.hasRaceDiff}
               onChange={(e) => onChangeDifferentials({ hasRaceDiff: e.target.checked })}
               className="accent-orange-500 w-4 h-4 cursor-pointer"
             />
-            Pakai Race Differential
+            {en ? 'Use Race Differential' : 'Pakai Race Differential'}
           </label>
         </div>
 
         {!differentials.hasRaceDiff ? (
-          <div className="bg-[#121215] border border-zinc-700 rounded-md p-4 text-xs text-zinc-300 leading-relaxed">
-            <strong className="text-zinc-100">Slider differential disembunyikan</strong> karena opsi Race Differential belum aktif.
+          <div className="cockpit-well p-4 text-xs text-zinc-300 leading-relaxed">
+            <strong className="text-zinc-100">
+              {en ? 'Differential sliders are hidden' : 'Slider differential disembunyikan'}
+            </strong>{' '}
+            {en ? 'because Race Differential is off.' : 'karena opsi Race Differential belum aktif.'}
             {setup.drivetrain === 'awd' || setup.drivetrain === '4wd'
-              ? ` Pada mobil ${setup.drivetrain.toUpperCase()} standar tanpa Race Differential, BeamNG memang tidak menyediakan pengaturan custom tuning differential (Base Torque Split, Power/Coast Lock, Pre-load). Pasang part Race Differential dulu lalu aktifkan toggle di atas.`
-              : ` Mobil ${setup.drivetrain.toUpperCase()} bawaan pabrik sering kali belum memakai LSD adjustable. Kalau di BeamNG sudah kamu ganti ke Race LSD, nyalakan toggle di atas.`}
+              ? (en
+                  ? ` Standard ${setup.drivetrain.toUpperCase()} cars in BeamNG do not offer custom diff sliders (Base Torque Split, Power/Coast Lock, Pre-load). Install a Race Differential part first, then toggle it on above.`
+                  : ` Pada mobil ${setup.drivetrain.toUpperCase()} standar tanpa Race Differential, BeamNG memang tidak menyediakan pengaturan custom tuning differential (Base Torque Split, Power/Coast Lock, Pre-load). Pasang part Race Differential dulu lalu aktifkan toggle di atas.`)
+              : (en
+                  ? ` Stock ${setup.drivetrain.toUpperCase()} cars often lack an adjustable LSD. Toggle this on if you swapped in a Race LSD in BeamNG.`
+                  : ` Mobil ${setup.drivetrain.toUpperCase()} bawaan pabrik sering kali belum memakai LSD adjustable. Kalau di BeamNG sudah kamu ganti ke Race LSD, nyalakan toggle di atas.`)}
           </div>
         ) : (
           <div className="grid md:grid-cols-2 2xl:grid-cols-3 gap-5">
             {(setup.drivetrain === 'awd' || setup.drivetrain === '4wd') && (
-              <div className="bg-[#18181b] border border-zinc-700/80 rounded-md p-4">
-                <h4 className="font-display font-semibold text-sm text-orange-400 pb-2 border-b border-zinc-700 mb-1">
+              <div className="cockpit-well p-4">
+                <h4 className="font-display font-semibold text-sm text-orange-400 pb-2 border-b border-zinc-800 mb-1">
                   {setup.drivetrain === '4wd' ? 'Center / Transfer Case Diff' : 'Center Differential'}
                 </h4>
                 <SliderControl
@@ -741,7 +766,7 @@ export function TransmissionTab({
                   step={1}
                   unit="%"
                   defaultValue={defaultDifferentials.centerTorqueSplitPct}
-                  hint="Makin tinggi = torsi lebih condong ke belakang (contoh: 65%)."
+                  hint={en ? 'Higher sends more torque to the rear (e.g. 65%).' : 'Makin tinggi = torsi lebih condong ke belakang (contoh: 65%).'}
                   onChange={(v) => onChangeDifferentials({ centerTorqueSplitPct: v })}
                 />
                 <SliderControl
@@ -778,8 +803,8 @@ export function TransmissionTab({
             )}
 
             {(setup.drivetrain === 'awd' || setup.drivetrain === '4wd' || setup.drivetrain === 'fwd') && (
-              <div className="bg-[#18181b] border border-zinc-700/80 rounded-md p-4">
-                <h4 className="font-display font-semibold text-sm text-zinc-100 pb-2 border-b border-zinc-700 mb-1">
+              <div className="cockpit-well p-4">
+                <h4 className="font-display font-semibold text-sm text-zinc-100 pb-2 border-b border-zinc-800 mb-1">
                   Front Differential
                 </h4>
                 <SliderControl
@@ -816,8 +841,8 @@ export function TransmissionTab({
             )}
 
             {(setup.drivetrain === 'awd' || setup.drivetrain === '4wd' || setup.drivetrain === 'rwd') && (
-              <div className="bg-[#18181b] border border-zinc-700/80 rounded-md p-4">
-                <h4 className="font-display font-semibold text-sm text-zinc-100 pb-2 border-b border-zinc-700 mb-1">
+              <div className="cockpit-well p-4">
+                <h4 className="font-display font-semibold text-sm text-zinc-100 pb-2 border-b border-zinc-800 mb-1">
                   Rear Differential
                 </h4>
                 <SliderControl

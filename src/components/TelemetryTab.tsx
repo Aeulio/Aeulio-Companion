@@ -2,24 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
-  Check,
-  Code2,
   Cog,
-  Copy,
-  Download,
-  FileCode,
-  FolderOpen,
   Gauge,
-  HardDriveDownload,
   Radio,
+  Settings,
   SlidersHorizontal,
   Unplug,
   Zap,
 } from 'lucide-react';
-import {
-  BEAMNG_LUA_TELEMETRY_SCRIPT,
-  PYTHON_DUAL_UDP_BRIDGE_SCRIPT,
-} from '../data/telemetryScripts';
 import {
   AutoTuneEvent,
   TelemetryPacket,
@@ -29,19 +19,18 @@ import {
 } from '../types/tuning';
 import { buildObdSnapshot, evaluateLiveAutoTune } from '../utils/obdAutoTuner';
 import {
-  InstallLuaResult,
   NativeUdpStatus,
   fetchNativeUdpStatus,
-  installBeamngLuaExtension,
   isTauriRuntime,
   listenNativeTelemetry,
-  openBeamngLuaFolder,
 } from '../utils/tauriBridge';
 import {
   createIdleTelemetryPacket,
   evaluateLiveTelemetryAlerts,
   normalizeTelemetryPacket,
 } from '../utils/telemetryAnalyzer';
+import { useI18n } from '../i18n/I18nContext';
+import { SettingsSectionFocus } from './SettingsPage';
 
 interface TelemetryTabProps {
   setup: VehicleSetup;
@@ -49,22 +38,25 @@ interface TelemetryTabProps {
   autoTuneEnabled: boolean;
   onToggleAutoTune: (enabled: boolean) => void;
   onAutoTuneEvent: (event: AutoTuneEvent) => void;
+  onOpenSettings?: (focus?: SettingsSectionFocus) => void;
 }
 
 type ObdSubTab = 'overview' | 'engine' | 'suspension' | 'drivetrain';
-type GuideScriptTab = 'python' | 'lua';
 
 function TachometerSvg({
   rpm,
   maxRpm,
   speedKmh,
   gearLabel,
+  lang,
 }: {
   rpm: number;
   maxRpm: number;
   speedKmh: number;
   gearLabel: string;
+  lang: 'en' | 'id';
 }) {
+  const en = lang === 'en';
   const pct = Math.max(0, Math.min(1, rpm / Math.max(1000, maxRpm)));
   const r = 88;
   const cx = 124;
@@ -74,11 +66,15 @@ function TachometerSvg({
   const strokeColor = pct > 0.88 ? '#ef4444' : pct > 0.72 ? '#f97316' : '#22c55e';
 
   return (
-    <svg viewBox="0 0 248 144" className="w-full max-w-[270px]" aria-label="Tachometer RPM real-time">
+    <svg
+      viewBox="0 0 248 144"
+      className="w-full max-w-[270px]"
+      aria-label={en ? 'Real-time RPM tachometer' : 'Tachometer RPM real-time'}
+    >
       <path
         d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`}
         fill="none"
-        stroke="#3f3f46"
+        stroke="#27272d"
         strokeWidth="14"
         strokeLinecap="round"
       />
@@ -101,7 +97,7 @@ function TachometerSvg({
         {Math.round(speedKmh)} <tspan fontSize="10" fill="#a1a1aa">km/h</tspan>
       </text>
       <text x={cx + 52} y={cy + 22} textAnchor="middle" fill="#f97316" fontSize="16" fontWeight="700" fontFamily="Chakra Petch">
-        Gigi {gearLabel}
+        {en ? 'Gear' : 'Gigi'} {gearLabel}
       </text>
     </svg>
   );
@@ -111,11 +107,14 @@ function WheelCornerCard({
   label,
   title,
   wheel,
+  lang,
 }: {
   label: 'FL' | 'FR' | 'RL' | 'RR';
   title: string;
   wheel: WheelTelemetry;
+  lang: 'en' | 'id';
 }) {
+  const en = lang === 'en';
   const slipPct = Math.round(wheel.slipRatio * 100);
   const barColor = wheel.bottomedOut
     ? 'bg-red-500'
@@ -128,17 +127,19 @@ function WheelCornerCard({
     ? 'border-red-500/70'
     : wheel.slipRatio >= 0.25
       ? 'border-amber-500/70'
-      : 'border-zinc-700';
+      : 'border-zinc-700/80';
 
   return (
-    <div className={`bg-[#121215] border ${borderClass} rounded p-3 space-y-2`}>
+    <div className={`cockpit-well border ${borderClass} p-3 space-y-2`}>
       <div className="flex items-center justify-between gap-2 whitespace-nowrap">
         <div className="min-w-0">
           <span className="font-mono text-xs font-bold text-orange-400">{label}</span>
           <span className="text-[11px] text-zinc-400 ml-1.5">{title}</span>
         </div>
         {wheel.bottomedOut ? (
-          <span className="text-[10px] font-mono font-semibold text-red-400 shrink-0">MENTOK</span>
+          <span className="text-[10px] font-mono font-semibold text-red-400 shrink-0">
+            {en ? 'BOTTOM' : 'MENTOK'}
+          </span>
         ) : wheel.slipRatio >= 0.25 ? (
           <span className="text-[10px] font-mono font-semibold text-amber-400 shrink-0">SLIP</span>
         ) : (
@@ -150,8 +151,8 @@ function WheelCornerCard({
 
       <div className="flex items-stretch gap-3">
         <div
-          className="relative w-4 h-[74px] bg-zinc-800 rounded overflow-hidden shrink-0"
-          aria-label={`Kompresi suspensi ${label}`}
+          className="relative w-4 h-[74px] bg-zinc-900 border border-zinc-800 rounded overflow-hidden shrink-0"
+          aria-label={en ? `${label} suspension compression` : `Kompresi suspensi ${label}`}
         >
           <div className="absolute left-0 right-0 top-1/2 h-px bg-zinc-500/80 z-10" />
           <div
@@ -178,7 +179,7 @@ function WheelCornerCard({
           >
             {slipPct}%
           </span>
-          <span className="text-zinc-500 whitespace-nowrap">Roda</span>
+          <span className="text-zinc-500 whitespace-nowrap">{en ? 'Wheel' : 'Roda'}</span>
           <span className="text-right text-zinc-300 whitespace-nowrap">{wheel.wheelSpeedKmh.toFixed(0)} km/h</span>
         </div>
       </div>
@@ -192,19 +193,25 @@ function ChassisTopDownSvg({
   rl,
   rr,
   steering,
+  lang,
 }: {
   fl: WheelTelemetry;
   fr: WheelTelemetry;
   rl: WheelTelemetry;
   rr: WheelTelemetry;
   steering: number;
+  lang: 'en' | 'id';
 }) {
   const wheelFill = (w: WheelTelemetry) =>
     w.bottomedOut ? '#ef4444' : w.slipRatio >= 0.25 ? '#f59e0b' : w.slipRatio >= 0.14 ? '#f97316' : '#22c55e';
   const steerDeg = Math.max(-32, Math.min(32, steering * 30));
 
   return (
-    <svg viewBox="0 0 110 176" className="w-24 h-40 shrink-0" aria-label="Diagram sasis atas 4 roda">
+    <svg
+      viewBox="0 0 110 176"
+      className="w-24 h-40 shrink-0"
+      aria-label={lang === 'en' ? 'Top-down 4-wheel chassis diagram' : 'Diagram sasis atas 4 roda'}
+    >
       <rect x="26" y="18" width="58" height="140" rx="18" fill="#18181b" stroke="#52525b" strokeWidth="1.5" />
       <path d="M 35 54 Q 55 44 75 54 L 72 78 L 38 78 Z" fill="#27272a" />
       <path d="M 38 118 L 72 118 L 74 134 Q 55 140 36 134 Z" fill="#27272a" />
@@ -221,7 +228,8 @@ function ChassisTopDownSvg({
   );
 }
 
-function GForceCircleSvg({ gLat, gLong }: { gLat: number; gLong: number }) {
+function GForceCircleSvg({ gLat, gLong, lang }: { gLat: number; gLong: number; lang: 'en' | 'id' }) {
+  const en = lang === 'en';
   const maxG = 1.6;
   const cx = 76;
   const cy = 76;
@@ -231,13 +239,17 @@ function GForceCircleSvg({ gLat, gLong }: { gLat: number; gLong: number }) {
   const totalG = Math.hypot(gLat, gLong);
 
   return (
-    <svg viewBox="0 0 152 152" className="w-36 h-36 shrink-0" aria-label="Diagram lingkaran G-Force">
-      <circle cx={cx} cy={cy} r={radius} fill="#121215" stroke="#3f3f46" strokeWidth="1" />
+    <svg
+      viewBox="0 0 152 152"
+      className="w-36 h-36 shrink-0"
+      aria-label={en ? 'G-Force friction circle diagram' : 'Diagram lingkaran G-Force'}
+    >
+      <circle cx={cx} cy={cy} r={radius} fill="#101013" stroke="#3f3f46" strokeWidth="1" />
       <circle cx={cx} cy={cy} r={radius * 0.66} fill="none" stroke="#27272a" strokeWidth="1" strokeDasharray="3 3" />
       <circle cx={cx} cy={cy} r={radius * 0.33} fill="none" stroke="#27272a" strokeWidth="1" strokeDasharray="3 3" />
       <line x1={cx - radius} y1={cy} x2={cx + radius} y2={cy} stroke="#27272a" strokeWidth="1" />
       <line x1={cx} y1={cy - radius} x2={cx} y2={cy + radius} stroke="#27272a" strokeWidth="1" />
-      <text x={cx} y={11} textAnchor="middle" fill="#71717a" fontSize="9" fontFamily="JetBrains Mono">REM</text>
+      <text x={cx} y={11} textAnchor="middle" fill="#71717a" fontSize="9" fontFamily="JetBrains Mono">{en ? 'BRK' : 'REM'}</text>
       <text x={cx} y={147} textAnchor="middle" fill="#71717a" fontSize="9" fontFamily="JetBrains Mono">GAS</text>
       <text x={10} y={cy + 3} textAnchor="middle" fill="#71717a" fontSize="8" fontFamily="JetBrains Mono">L</text>
       <text x={142} y={cy + 3} textAnchor="middle" fill="#71717a" fontSize="8" fontFamily="JetBrains Mono">R</text>
@@ -268,15 +280,15 @@ function ObdKpiTile({
   barColor: string;
 }) {
   return (
-    <div className="bg-[#121215] border border-zinc-700/90 rounded-lg p-4 space-y-3">
-      <span className="text-xs text-zinc-400 block">{label}</span>
+    <div className="cockpit-card p-4 space-y-3">
+      <span className="text-[11px] font-mono uppercase tracking-[0.06em] text-zinc-400 block">{label}</span>
       <div className="flex items-baseline gap-1.5">
-        <span className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-zinc-100">
+        <span className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-zinc-50">
           {value}
         </span>
         <span className="text-xs font-mono text-zinc-400">{unit}</span>
       </div>
-      <div className="h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+      <div className="h-1.5 bg-[#0e0e11] border border-zinc-800/80 rounded-full overflow-hidden">
         <div
           className={`h-full rounded-full ${barColor}`}
           style={{ width: `${Math.max(4, Math.min(100, pct))}%` }}
@@ -292,18 +304,17 @@ export function TelemetryTab({
   autoTuneEnabled,
   onToggleAutoTune,
   onAutoTuneEvent,
+  onOpenSettings,
 }: TelemetryTabProps) {
+  const { lang } = useI18n();
+  const en = lang === 'en';
   const inDesktopApp = useMemo(() => isTauriRuntime(), []);
   const [obdTab, setObdTab] = useState<ObdSubTab>('overview');
   const [wsConnected, setWsConnected] = useState(false);
   const [nativeActive, setNativeActive] = useState(false);
   const [nativeStatus, setNativeStatus] = useState<NativeUdpStatus | null>(null);
-  const [luaInstallResult, setLuaInstallResult] = useState<InstallLuaResult | null>(null);
-  const [luaInstalling, setLuaInstalling] = useState(false);
   const [wsUrl, setWsUrl] = useState('ws://127.0.0.1:8765');
   const [wsError, setWsError] = useState<string | null>(null);
-  const [copiedScript, setCopiedScript] = useState<GuideScriptTab | null>(null);
-  const [guideTab, setGuideTab] = useState<GuideScriptTab>(() => (isTauriRuntime() ? 'lua' : 'python'));
   const [packet, setPacket] = useState<TelemetryPacket>(() =>
     createIdleTelemetryPacket(tune.transmission.redlineRpm)
   );
@@ -312,6 +323,7 @@ export function TelemetryTab({
   const autoTuneCooldownRef = useRef<Record<string, number>>({});
   const tuneRef = useRef(tune);
   const setupRef = useRef(setup);
+  const langRef = useRef(lang);
   const autoTuneEnabledRef = useRef(autoTuneEnabled);
   const onAutoTuneEventRef = useRef(onAutoTuneEvent);
 
@@ -321,6 +333,9 @@ export function TelemetryTab({
   useEffect(() => {
     setupRef.current = setup;
   }, [setup]);
+  useEffect(() => {
+    langRef.current = lang;
+  }, [lang]);
   useEffect(() => {
     autoTuneEnabledRef.current = autoTuneEnabled;
   }, [autoTuneEnabled]);
@@ -337,7 +352,8 @@ export function TelemetryTab({
       tuneRef.current,
       autoTuneCooldownRef.current,
       now,
-      7000
+      7000,
+      langRef.current
     );
     if (ev) {
       autoTuneCooldownRef.current[ev.ruleKey] = now;
@@ -394,13 +410,6 @@ export function TelemetryTab({
     };
   }, [inDesktopApp]);
 
-  const handleInstallLua = async () => {
-    setLuaInstalling(true);
-    const res = await installBeamngLuaExtension(BEAMNG_LUA_TELEMETRY_SCRIPT);
-    setLuaInstallResult(res);
-    setLuaInstalling(false);
-  };
-
   useEffect(() => {
     return () => {
       wsRef.current?.close();
@@ -429,19 +438,21 @@ export function TelemetryTab({
             return next;
           });
         } catch {
-          // Abaikan paket rusak
+          // Ignore malformed packet
         }
       };
       ws.onerror = () => {
         setWsError(
-          'Gagal terhubung ke bridge lokal. Pastikan python beamng_udp_bridge.py sedang berjalan di komputer kamu.'
+          en
+            ? 'Could not connect to the local bridge. Open Settings → BeamNG Lua & UDP to set up the bridge.'
+            : 'Gagal terhubung ke bridge lokal. Buka Setelan → Ekstensi Lua BeamNG untuk panduan koneksi.'
         );
       };
       ws.onclose = () => {
         setWsConnected(false);
       };
     } catch {
-      setWsError('URL WebSocket tidak valid.');
+      setWsError(en ? 'Invalid WebSocket URL.' : 'URL WebSocket tidak valid.');
     }
   };
 
@@ -451,44 +462,10 @@ export function TelemetryTab({
     setWsConnected(false);
   };
 
-  const activeScript =
-    guideTab === 'python' ? PYTHON_DUAL_UDP_BRIDGE_SCRIPT : BEAMNG_LUA_TELEMETRY_SCRIPT;
-  const activeFileName =
-    guideTab === 'python' ? 'beamng_udp_bridge.py' : 'rls_telemetry_sender.lua';
-
-  const copyScript = async (which: GuideScriptTab) => {
-    const content =
-      which === 'python' ? PYTHON_DUAL_UDP_BRIDGE_SCRIPT : BEAMNG_LUA_TELEMETRY_SCRIPT;
-    try {
-      await navigator.clipboard.writeText(content);
-      setCopiedScript(which);
-      window.setTimeout(() => setCopiedScript(null), 2000);
-    } catch {
-      setCopiedScript(null);
-    }
-  };
-
-  const downloadScript = (which: GuideScriptTab) => {
-    const content =
-      which === 'python' ? PYTHON_DUAL_UDP_BRIDGE_SCRIPT : BEAMNG_LUA_TELEMETRY_SCRIPT;
-    const filename =
-      which === 'python' ? 'beamng_udp_bridge.py' : 'rls_telemetry_sender.lua';
-    const mime = which === 'python' ? 'text/x-python' : 'text/x-lua';
-    const blob = new Blob([content], { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-  };
-
-  const obd = useMemo(() => buildObdSnapshot(packet, setup, tune), [packet, setup, tune]);
+  const obd = useMemo(() => buildObdSnapshot(packet, setup, tune, lang), [packet, setup, tune, lang]);
   const liveAlerts = useMemo(
-    () => (wsConnected || nativeActive ? evaluateLiveTelemetryAlerts(packet, tune.engine.targetAfr) : []),
-    [packet, wsConnected, nativeActive, tune.engine.targetAfr]
+    () => (wsConnected || nativeActive ? evaluateLiveTelemetryAlerts(packet, tune.engine.targetAfr, lang) : []),
+    [packet, wsConnected, nativeActive, tune.engine.targetAfr, lang]
   );
 
   const shiftLightsPct = packet.rpm / Math.max(1000, packet.maxRpm);
@@ -504,16 +481,16 @@ export function TelemetryTab({
   const boostPct = Math.max(0, Math.min(100, (Math.max(0, packet.boostBar) / boostCutBar) * 100));
 
   const subTabs: { id: ObdSubTab; label: string; Icon: typeof Gauge }[] = [
-    { id: 'overview', label: 'Overview', Icon: Activity },
-    { id: 'engine', label: 'Engine & ECU', Icon: Gauge },
-    { id: 'suspension', label: 'Suspensi & Ban', Icon: SlidersHorizontal },
-    { id: 'drivetrain', label: 'Drivetrain', Icon: Cog },
+    { id: 'overview', label: en ? 'Overview' : 'Ringkasan', Icon: Activity },
+    { id: 'engine', label: en ? 'Engine & ECU' : 'Mesin & ECU', Icon: Gauge },
+    { id: 'suspension', label: en ? 'Suspension & Tires' : 'Suspensi & Ban', Icon: SlidersHorizontal },
+    { id: 'drivetrain', label: en ? 'Drivetrain' : 'Drivetrain', Icon: Cog },
   ];
 
   return (
     <div className="space-y-5">
       {/* OBD Scanner Top Vehicle Banner */}
-      <div className="bg-[#121215] border border-zinc-700 rounded-lg p-4 sm:p-5 space-y-4">
+      <div className="cockpit-card p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <span
@@ -521,7 +498,9 @@ export function TelemetryTab({
                 wsConnected || nativeActive ? 'text-emerald-400' : 'text-zinc-500'
               }`}
             >
-              {obd.isConnected ? 'CONNECTED VEHICLE' : 'OBD SCANNER · STANDBY'}
+              {obd.isConnected
+                ? en ? 'CONNECTED VEHICLE' : 'KENDARAAN TERHUBUNG'
+                : en ? 'OBD SCANNER · STANDBY' : 'SCANNER OBD · SIAGA'}
             </span>
             <h2 className="font-display text-2xl font-bold text-zinc-100 leading-tight mt-0.5">
               {obd.vehicleName}
@@ -587,10 +566,10 @@ export function TelemetryTab({
             <div className="flex items-center gap-2 flex-wrap">
               <input
                 type="text"
-                aria-label="URL WebSocket bridge lokal"
+                aria-label={en ? 'Local bridge WebSocket URL' : 'URL WebSocket bridge lokal'}
                 value={wsUrl}
                 onChange={(e) => setWsUrl(e.target.value)}
-                className="w-48 h-8 px-2.5 rounded bg-[#18181b] border border-zinc-700 text-xs font-mono text-zinc-100 focus:border-orange-500 outline-none"
+                className="w-48 h-8 px-2.5 rounded bg-[#0e0e11] border border-zinc-700 text-xs font-mono text-zinc-100 focus:border-orange-500 outline-none"
               />
               {wsConnected ? (
                 <button
@@ -599,43 +578,46 @@ export function TelemetryTab({
                   className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium rounded border border-red-500/70 text-red-300 hover:bg-red-500/15 cursor-pointer"
                 >
                   <Unplug className="w-3.5 h-3.5" />
-                  Putuskan
+                  {en ? 'Disconnect' : 'Putuskan'}
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={connectWs}
-                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold rounded bg-orange-500 text-[#18181b] hover:bg-orange-400 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold rounded bg-orange-500 text-[#101013] hover:bg-orange-400 cursor-pointer"
                 >
                   <Radio className="w-3.5 h-3.5" />
-                  Hubungkan Bridge
+                  {en ? 'Connect Bridge' : 'Hubungkan Bridge'}
                 </button>
               )}
             </div>
           )}
 
           <span
-            className={`text-[11px] font-mono font-semibold px-2.5 py-1 rounded-full border ${
+            className={`inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold whitespace-nowrap ${
               wsConnected || nativeActive
-                ? 'border-emerald-500/60 text-emerald-300 bg-emerald-500/10'
+                ? 'text-emerald-400'
                 : inDesktopApp
-                  ? 'border-sky-500/50 text-sky-300 bg-sky-500/10'
-                  : 'border-zinc-700 text-zinc-400'
+                  ? 'text-sky-400'
+                  : 'text-zinc-400'
             }`}
           >
+            {(wsConnected || nativeActive) && (
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
+            )}
             {wsConnected || nativeActive
               ? 'LIVE'
               : inDesktopApp
-                ? 'LISTENING'
-                : 'STANDBY'}
+                ? (en ? 'LISTENING' : 'MENDENGARKAN')
+                : (en ? 'STANDBY' : 'SIAGA')}
           </span>
         </div>
 
-        {/* OBD Sub-Tab Switcher (Overview / Engine & ECU / Suspensi & Ban / Drivetrain) */}
+        {/* OBD Sub-Tab Switcher */}
         <div
-          className="grid grid-cols-2 sm:grid-cols-4 gap-1 bg-[#18181b] border border-zinc-800 rounded-md p-1"
+          className="grid grid-cols-2 sm:grid-cols-4 gap-1 cockpit-well p-1"
           role="tablist"
-          aria-label="Halaman OBD Scanner"
+          aria-label={en ? 'OBD Scanner pages' : 'Halaman OBD Scanner'}
         >
           {subTabs.map(({ id, label, Icon }) => {
             const active = obdTab === id;
@@ -646,9 +628,9 @@ export function TelemetryTab({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setObdTab(id)}
-                className={`inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded text-xs font-medium cursor-pointer ${
+                className={`inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded text-xs font-medium cursor-pointer transition-colors ${
                   active
-                    ? 'bg-[#27272a] text-zinc-100 border border-zinc-600'
+                    ? 'bg-zinc-800/90 text-zinc-50 border border-zinc-600/80 shadow-sm'
                     : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
                 }`}
               >
@@ -667,7 +649,7 @@ export function TelemetryTab({
       )}
 
       {liveAlerts.length > 0 && (
-        <div className="space-y-2" aria-label="Peringatan telemetry live">
+        <div className="space-y-2" aria-label={en ? 'Live telemetry alerts' : 'Peringatan telemetry live'}>
           {liveAlerts.slice(0, 2).map((alert) => (
             <div
               key={alert.id}
@@ -690,28 +672,28 @@ export function TelemetryTab({
           {/* 4 OBD Hero KPI Tiles */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <ObdKpiTile
-              label="Engine speed"
+              label={en ? 'Engine speed' : 'Putaran mesin'}
               value={String(Math.round(packet.rpm))}
               unit="rpm"
               pct={(packet.rpm / Math.max(1000, packet.maxRpm)) * 100}
               barColor={shiftLightsPct > 0.88 ? 'bg-red-500' : shiftLightsPct > 0.72 ? 'bg-orange-500' : 'bg-emerald-400'}
             />
             <ObdKpiTile
-              label="Coolant temp"
+              label={en ? 'Coolant temp' : 'Suhu coolant'}
               value={packet.engineTempC.toFixed(0)}
               unit="°C"
               pct={(packet.engineTempC / 120) * 100}
               barColor={packet.engineTempC > 103 ? 'bg-red-500' : 'bg-sky-400'}
             />
             <ObdKpiTile
-              label="Oil temp"
+              label={en ? 'Oil temp' : 'Suhu oli'}
               value={packet.oilTempC.toFixed(0)}
               unit="°C"
               pct={(packet.oilTempC / 140) * 100}
               barColor={packet.oilTempC > 125 ? 'bg-orange-500' : 'bg-sky-400'}
             />
             <ObdKpiTile
-              label="Fuel level"
+              label={en ? 'Fuel level' : 'Level BBM'}
               value={packet.fuelPct.toFixed(0)}
               unit="%"
               pct={packet.fuelPct}
@@ -720,31 +702,39 @@ export function TelemetryTab({
           </div>
 
           {/* 2-Column OBD Summary Table */}
-          <section className="bg-[#121215] border border-zinc-700 rounded-lg overflow-hidden">
-            <div className="grid grid-cols-2 divide-x divide-zinc-800 border-b border-zinc-800">
+          <section className="cockpit-card overflow-hidden">
+            <div className="grid grid-cols-2 divide-x divide-zinc-800/90 border-b border-zinc-800/90">
               <div className="p-3.5">
-                <span className="text-[11px] text-zinc-400 block">Ignition</span>
+                <span className="text-[11px] font-mono uppercase tracking-[0.05em] text-zinc-400 block">
+                  {en ? 'Ignition' : 'Pengapian'}
+                </span>
                 <span className="text-sm font-semibold text-zinc-100 mt-0.5 block">
                   {obd.ignitionLabel}
                 </span>
               </div>
               <div className="p-3.5">
-                <span className="text-[11px] text-zinc-400 block">Engine load</span>
+                <span className="text-[11px] font-mono uppercase tracking-[0.05em] text-zinc-400 block">
+                  {en ? 'Engine load' : 'Beban mesin'}
+                </span>
                 <span className="font-mono tabular-nums text-sm font-semibold text-zinc-100 mt-0.5 block">
                   {obd.engineLoadPct}%
                 </span>
               </div>
             </div>
-            <div className="grid grid-cols-2 divide-x divide-zinc-800 border-b border-zinc-800">
+            <div className="grid grid-cols-2 divide-x divide-zinc-800/90 border-b border-zinc-800/90">
               <div className="p-3.5">
-                <span className="text-[11px] text-zinc-400 block">Boost pressure</span>
+                <span className="text-[11px] font-mono uppercase tracking-[0.05em] text-zinc-400 block">
+                  {en ? 'Boost pressure' : 'Tekanan boost'}
+                </span>
                 <span className="font-mono tabular-nums text-sm font-semibold text-orange-400 mt-0.5 block">
                   {packet.boostBar >= 0 ? '+' : ''}
                   {packet.boostBar.toFixed(2)} Bar
                 </span>
               </div>
               <div className="p-3.5">
-                <span className="text-[11px] text-zinc-400 block">Diagnostic status</span>
+                <span className="text-[11px] font-mono uppercase tracking-[0.05em] text-zinc-400 block">
+                  {en ? 'Diagnostic status' : 'Status diagnosa'}
+                </span>
                 <span
                   className={`text-sm font-semibold mt-0.5 block ${
                     obd.diagnosticHealthy ? 'text-emerald-400' : 'text-amber-400'
@@ -754,15 +744,19 @@ export function TelemetryTab({
                 </span>
               </div>
             </div>
-            <div className="grid grid-cols-2 divide-x divide-zinc-800">
+            <div className="grid grid-cols-2 divide-x divide-zinc-800/90">
               <div className="p-3.5">
-                <span className="text-[11px] text-zinc-400 block">Live AFR</span>
+                <span className="text-[11px] font-mono uppercase tracking-[0.05em] text-zinc-400 block">
+                  {en ? 'Live AFR' : 'AFR Live'}
+                </span>
                 <span className="font-mono tabular-nums text-sm font-semibold text-zinc-100 mt-0.5 block">
                   {afrVal !== null && afrVal !== undefined ? `${afrVal.toFixed(2)} AFR` : '—'}
                 </span>
               </div>
               <div className="p-3.5">
-                <span className="text-[11px] text-zinc-400 block">Oil pressure</span>
+                <span className="text-[11px] font-mono uppercase tracking-[0.05em] text-zinc-400 block">
+                  {en ? 'Oil pressure' : 'Tekanan oli'}
+                </span>
                 <span className="font-mono tabular-nums text-sm font-semibold text-zinc-100 mt-0.5 block">
                   {packet.oilPressureBar !== null && packet.oilPressureBar !== undefined
                     ? `${packet.oilPressureBar.toFixed(2)} Bar`
@@ -773,12 +767,12 @@ export function TelemetryTab({
           </section>
 
           {/* Compact Tachometer + Pedals */}
-          <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5 space-y-4">
-            <div className="grid grid-cols-10 gap-1.5" aria-label="Shift light RPM">
+          <section className="cockpit-card p-5 space-y-4">
+            <div className="grid grid-cols-10 gap-1.5" aria-label={en ? 'RPM shift light' : 'Shift light RPM'}>
               {Array.from({ length: 10 }, (_, idx) => {
                 const lit = shiftLightsPct >= (idx + 1) * 0.095;
                 const color = idx >= 8 ? 'bg-red-500' : idx >= 6 ? 'bg-orange-500' : 'bg-emerald-500';
-                return <div key={idx} className={`h-2 rounded-sm ${lit ? color : 'bg-[#121215]'}`} />;
+                return <div key={idx} className={`h-2 rounded-sm ${lit ? color : 'bg-[#0e0e11] border border-zinc-800/80'}`} />;
               })}
             </div>
             <div className="grid md:grid-cols-12 gap-5 items-center">
@@ -788,33 +782,34 @@ export function TelemetryTab({
                   maxRpm={packet.maxRpm}
                   speedKmh={packet.speedKmh}
                   gearLabel={packet.gearLabel}
+                  lang={lang}
                 />
               </div>
-              <div className="md:col-span-7 space-y-2.5 bg-[#121215] border border-zinc-700 rounded p-4">
+              <div className="md:col-span-7 space-y-2.5 cockpit-well p-4">
                 <div>
                   <div className="flex justify-between text-xs font-mono tabular-nums mb-1">
-                    <span className="text-zinc-300">Throttle</span>
+                    <span className="text-zinc-300">{en ? 'Throttle' : 'Gas (Throttle)'}</span>
                     <span className="text-emerald-400">{Math.round(packet.throttle * 100)}%</span>
                   </div>
-                  <div className="h-2.5 bg-zinc-800 rounded overflow-hidden">
+                  <div className="h-2.5 bg-[#0a0a0d] border border-zinc-800 rounded overflow-hidden">
                     <div className="h-full bg-emerald-500" style={{ width: `${Math.round(packet.throttle * 100)}%` }} />
                   </div>
                 </div>
                 <div>
                   <div className="flex justify-between text-xs font-mono tabular-nums mb-1">
-                    <span className="text-zinc-300">Brake</span>
+                    <span className="text-zinc-300">{en ? 'Brake' : 'Rem (Brake)'}</span>
                     <span className="text-red-400">{Math.round(packet.brake * 100)}%</span>
                   </div>
-                  <div className="h-2.5 bg-zinc-800 rounded overflow-hidden">
+                  <div className="h-2.5 bg-[#0a0a0d] border border-zinc-800 rounded overflow-hidden">
                     <div className="h-full bg-red-500" style={{ width: `${Math.round(packet.brake * 100)}%` }} />
                   </div>
                 </div>
                 <div>
                   <div className="flex justify-between text-xs font-mono tabular-nums mb-1">
-                    <span className="text-zinc-300">Clutch</span>
+                    <span className="text-zinc-300">{en ? 'Clutch' : 'Kopling (Clutch)'}</span>
                     <span className="text-sky-400">{Math.round(packet.clutch * 100)}%</span>
                   </div>
-                  <div className="h-2.5 bg-zinc-800 rounded overflow-hidden">
+                  <div className="h-2.5 bg-[#0a0a0d] border border-zinc-800 rounded overflow-hidden">
                     <div className="h-full bg-sky-400" style={{ width: `${Math.round(packet.clutch * 100)}%` }} />
                   </div>
                 </div>
@@ -828,14 +823,14 @@ export function TelemetryTab({
       {obdTab === 'engine' && (
         <div className="space-y-5">
           {/* Live AFR & Boost vs Cut */}
-          <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5 space-y-4">
+          <section className="cockpit-card p-5 space-y-4">
             <h3 className="font-display font-semibold text-base text-zinc-100">
-              Fuel, AFR & Boost Live
+              {en ? 'Live Fuel, AFR & Boost' : 'BBM, AFR & Boost Live'}
             </h3>
             <div className="grid md:grid-cols-2 gap-4">
-              <div className="bg-[#121215] border border-zinc-700 rounded p-4 space-y-2.5">
+              <div className="cockpit-well p-4 space-y-2.5">
                 <div className="flex justify-between text-xs">
-                  <span className="text-zinc-400">Live AFR</span>
+                  <span className="text-zinc-400">{en ? 'Live AFR' : 'AFR Live'}</span>
                   <span className="font-mono tabular-nums text-zinc-400">
                     Target: <strong className="text-zinc-100">{targetAfr.toFixed(1)}</strong>
                   </span>
@@ -851,7 +846,7 @@ export function TelemetryTab({
                     </span>
                   )}
                 </div>
-                <div className="relative h-3 rounded bg-zinc-800 overflow-hidden">
+                <div className="relative h-3 rounded bg-zinc-900 overflow-hidden">
                   <div
                     className="absolute inset-0 opacity-65"
                     style={{
@@ -868,9 +863,9 @@ export function TelemetryTab({
                 </div>
               </div>
 
-              <div className="bg-[#121215] border border-zinc-700 rounded p-4 space-y-2.5">
+              <div className="cockpit-well p-4 space-y-2.5">
                 <div className="flex justify-between text-xs">
-                  <span className="text-zinc-400">Boost Pressure</span>
+                  <span className="text-zinc-400">{en ? 'Boost Pressure' : 'Tekanan Boost'}</span>
                   <span className="font-mono tabular-nums text-zinc-400">
                     Boost Cut: <strong className="text-zinc-100">{boostCutBar.toFixed(2)} Bar</strong>
                   </span>
@@ -879,7 +874,7 @@ export function TelemetryTab({
                   {packet.boostBar >= 0 ? '+' : ''}
                   {packet.boostBar.toFixed(2)} <span className="text-sm text-zinc-400">Bar</span>
                 </div>
-                <div className="h-3 rounded bg-zinc-800 overflow-hidden">
+                <div className="h-3 rounded bg-zinc-900 overflow-hidden">
                   <div
                     className={`h-full ${boostPct >= 90 ? 'bg-red-500' : 'bg-orange-500'}`}
                     style={{ width: `${boostPct}%` }}
@@ -889,23 +884,27 @@ export function TelemetryTab({
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono tabular-nums">
-              <div className="bg-[#121215] border border-zinc-700 rounded p-3">
-                <span className="text-zinc-400 font-sans block text-[11px]">Ignition Timing</span>
+              <div className="cockpit-well p-3">
+                <span className="text-zinc-400 font-sans block text-[11px]">
+                  {en ? 'Ignition Timing' : 'Timing Pengapian'}
+                </span>
                 <span className="text-lg font-bold text-zinc-100">
                   {packet.ignitionTimingDeg !== null && packet.ignitionTimingDeg !== undefined
                     ? `${packet.ignitionTimingDeg.toFixed(1)}°`
                     : '—'}
                 </span>
               </div>
-              <div className="bg-[#121215] border border-zinc-700 rounded p-3">
-                <span className="text-zinc-400 font-sans block text-[11px]">Fuel Flow</span>
+              <div className="cockpit-well p-3">
+                <span className="text-zinc-400 font-sans block text-[11px]">
+                  {en ? 'Fuel Flow' : 'Laju BBM'}
+                </span>
                 <span className="text-lg font-bold text-emerald-400">
                   {packet.fuelFlowLph !== null && packet.fuelFlowLph !== undefined
                     ? `${packet.fuelFlowLph.toFixed(1)} L/h`
                     : '—'}
                 </span>
               </div>
-              <div className="bg-[#121215] border border-zinc-700 rounded p-3">
+              <div className="cockpit-well p-3">
                 <span className="text-zinc-400 font-sans block text-[11px]">Intake (IAT)</span>
                 <span className="text-lg font-bold text-sky-300">
                   {packet.intakeTempC !== null && packet.intakeTempC !== undefined
@@ -913,7 +912,7 @@ export function TelemetryTab({
                     : '—'}
                 </span>
               </div>
-              <div className="bg-[#121215] border border-zinc-700 rounded p-3">
+              <div className="cockpit-well p-3">
                 <span className="text-zinc-400 font-sans block text-[11px]">Exhaust (EGT)</span>
                 <span className={`text-lg font-bold ${(packet.exhaustTempC ?? 0) > 880 ? 'text-red-400' : 'text-orange-400'}`}>
                   {packet.exhaustTempC !== null && packet.exhaustTempC !== undefined
@@ -925,10 +924,11 @@ export function TelemetryTab({
           </section>
 
           <div className="grid md:grid-cols-2 gap-5">
-            {/* Engine & ECU Spec Card (matches screenshot 2) */}
-            <section className="bg-[#121215] border border-zinc-700 rounded-lg p-5 space-y-3">
-              <h3 className="font-display font-bold text-base text-zinc-100">Engine & ECU</h3>
-              <div className="divide-y divide-zinc-800 text-xs">
+            <section className="cockpit-card p-5 space-y-3">
+              <h3 className="font-display font-bold text-base text-zinc-100">
+                {en ? 'Engine & ECU' : 'Mesin & ECU'}
+              </h3>
+              <div className="divide-y divide-zinc-800/80 text-xs">
                 {obd.engineSpecRows.map((row) => (
                   <div key={row.label} className="flex items-center justify-between gap-3 py-2.5">
                     <span className="text-zinc-400">{row.label}</span>
@@ -940,10 +940,11 @@ export function TelemetryTab({
               </div>
             </section>
 
-            {/* Diagnostics Health Card (matches screenshot 3) */}
-            <section className="bg-[#121215] border border-zinc-700 rounded-lg p-5 space-y-3">
-              <h3 className="font-display font-bold text-base text-zinc-100">Diagnostics</h3>
-              <div className="divide-y divide-zinc-800 text-xs">
+            <section className="cockpit-card p-5 space-y-3">
+              <h3 className="font-display font-bold text-base text-zinc-100">
+                {en ? 'Diagnostics' : 'Diagnosa'}
+              </h3>
+              <div className="divide-y divide-zinc-800/80 text-xs">
                 {obd.diagnosticsRows.map((row) => {
                   const color =
                     row.status === 'critical'
@@ -966,60 +967,75 @@ export function TelemetryTab({
         </div>
       )}
 
-      {/* SUB-TAB 3: SUSPENSI & BAN + G-FORCE */}
+      {/* SUB-TAB 3: SUSPENSION & TIRES + G-FORCE */}
       {obdTab === 'suspension' && (
         <div className="space-y-5">
-          <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5 space-y-4">
+          <section className="cockpit-card p-5 space-y-4">
             <div>
               <h3 className="font-display font-semibold text-base text-zinc-100">
-                Suspensi & Ban 4 Roda (FL / FR / RL / RR)
+                {en ? '4-Wheel Suspension & Tires (FL / FR / RL / RR)' : 'Suspensi & Ban 4 Roda (FL / FR / RL / RR)'}
               </h3>
               <p className="text-xs text-zinc-400">
-                Auto-Tune Live otomatis menyesuaikan spring/bump/PSI di app bila mendeteksi mentok, kurang lembut, atau slip.
+                {en
+                  ? 'Live Auto-Tune adjusts spring, damping, and PSI when sensors detect bottoming out, bounce, or wheel slip.'
+                  : 'Auto-Tune Live otomatis menyesuaikan spring/bump/PSI di app bila mendeteksi mentok, kurang lembut, atau slip.'}
               </p>
             </div>
 
             {packet.wheels ? (
               <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4">
                 <div className="space-y-3 min-w-0">
-                  <WheelCornerCard label="FL" title="Depan Kiri" wheel={packet.wheels.fl} />
-                  <WheelCornerCard label="RL" title="Belakang Kiri" wheel={packet.wheels.rl} />
+                  <WheelCornerCard label="FL" title={en ? 'Front Left' : 'Depan Kiri'} wheel={packet.wheels.fl} lang={lang} />
+                  <WheelCornerCard label="RL" title={en ? 'Rear Left' : 'Belakang Kiri'} wheel={packet.wheels.rl} lang={lang} />
                 </div>
-                <div className="hidden md:flex flex-col items-center justify-center gap-2 bg-[#121215] border border-zinc-700 rounded px-4 py-3">
+                <div className="hidden md:flex flex-col items-center justify-center gap-2 cockpit-well px-4 py-3">
                   <ChassisTopDownSvg
                     fl={packet.wheels.fl}
                     fr={packet.wheels.fr}
                     rl={packet.wheels.rl}
                     rr={packet.wheels.rr}
                     steering={packet.steering ?? 0}
+                    lang={lang}
                   />
                   <span className="text-[10px] font-mono text-zinc-500 whitespace-nowrap">
-                    Hijau aman · Oranye slip
+                    {en ? 'Green OK · Orange slip' : 'Hijau aman · Oranye slip'}
                   </span>
                 </div>
                 <div className="space-y-3 min-w-0">
-                  <WheelCornerCard label="FR" title="Depan Kanan" wheel={packet.wheels.fr} />
-                  <WheelCornerCard label="RR" title="Belakang Kanan" wheel={packet.wheels.rr} />
+                  <WheelCornerCard label="FR" title={en ? 'Front Right' : 'Depan Kanan'} wheel={packet.wheels.fr} lang={lang} />
+                  <WheelCornerCard label="RR" title={en ? 'Rear Right' : 'Belakang Kanan'} wheel={packet.wheels.rr} lang={lang} />
                 </div>
               </div>
             ) : (
-              <div className="bg-[#121215] border border-dashed border-zinc-700 rounded p-6 text-center text-xs text-zinc-400">
-                Data suspensi belum diterima dari BeamNG. Pasang ekstensi <code className="font-mono text-orange-300">rls_telemetry_sender.lua</code> di bawah (1-klik di aplikasi Windows), lalu jalankan mobil di BeamNG untuk melihat bacaan suspensi 4 roda secara langsung.
+              <div className="cockpit-well border border-dashed border-zinc-700 p-6 text-center text-xs text-zinc-400">
+                {en ? (
+                  <>
+                    No suspension data from BeamNG yet. Enable OutGauge in BeamNG and verify{' '}
+                    <code className="font-mono text-orange-300">rls_telemetry_sender.lua</code> in Settings, then drive in BeamNG to stream live 4-corner readings.
+                  </>
+                ) : (
+                  <>
+                    Data suspensi belum diterima dari BeamNG. Nyalakan OutGauge di BeamNG dan pastikan{' '}
+                    <code className="font-mono text-orange-300">rls_telemetry_sender.lua</code> aktif di Setelan, lalu jalankan mobil di BeamNG untuk melihat bacaan suspensi 4 roda secara langsung.
+                  </>
+                )}
               </div>
             )}
           </section>
 
-          <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5 space-y-4">
+          <section className="cockpit-card p-5 space-y-4">
             <div>
               <h3 className="font-display font-semibold text-base text-zinc-100">
-                G-Force & Sudut Bodi
+                {en ? 'G-Force & Body Angle' : 'G-Force & Sudut Bodi'}
               </h3>
               <p className="text-xs text-zinc-400">
-                Pantau limbung (roll) & squat/dive (pitch) secara real-time.
+                {en
+                  ? 'Monitor body roll and squat/dive pitch in real time.'
+                  : 'Pantau limbung (roll) & squat/dive (pitch) secara real-time.'}
               </p>
             </div>
-            <div className="flex flex-col sm:flex-row items-center gap-6 bg-[#121215] border border-zinc-700 rounded p-4">
-              <GForceCircleSvg gLat={packet.gLat ?? 0} gLong={packet.gLong ?? 0} />
+            <div className="flex flex-col sm:flex-row items-center gap-6 cockpit-well p-4">
+              <GForceCircleSvg gLat={packet.gLat ?? 0} gLong={packet.gLong ?? 0} lang={lang} />
               <div className="flex-1 w-full space-y-4 text-xs font-mono tabular-nums">
                 <div className="grid grid-cols-2 gap-x-6 gap-y-3">
                   <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-800">
@@ -1037,7 +1053,7 @@ export function TelemetryTab({
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-zinc-400">Roll (Limbung)</span>
+                    <span className="text-zinc-400">{en ? 'Roll (Lean)' : 'Roll (Limbung)'}</span>
                     <span className={`text-sm font-semibold whitespace-nowrap ${Math.abs(packet.rollDeg ?? 0) >= 3.0 ? 'text-amber-400' : 'text-emerald-400'}`}>
                       {(packet.rollDeg ?? 0) >= 0 ? '+' : ''}
                       {(packet.rollDeg ?? 0).toFixed(1)}°
@@ -1053,10 +1069,10 @@ export function TelemetryTab({
                 </div>
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[10px] text-zinc-500">
-                    <span>Kemiringan Bodi (Horizon)</span>
-                    <span className="whitespace-nowrap">Batas nyaman ±3.0°</span>
+                    <span>{en ? 'Body Lean (Horizon)' : 'Kemiringan Bodi (Horizon)'}</span>
+                    <span className="whitespace-nowrap">{en ? 'Comfort limit ±3.0°' : 'Batas nyaman ±3.0°'}</span>
                   </div>
-                  <div className="flex items-center justify-center h-9 bg-zinc-900 rounded overflow-hidden">
+                  <div className="flex items-center justify-center h-9 bg-[#0a0a0d] border border-zinc-800 rounded overflow-hidden">
                     <div
                       className="w-36 h-1.5 rounded bg-orange-500"
                       style={{ transform: `rotate(${Math.max(-16, Math.min(16, (packet.rollDeg ?? 0) * 3))}deg)` }}
@@ -1069,50 +1085,64 @@ export function TelemetryTab({
         </div>
       )}
 
-      {/* SUB-TAB 4: DRIVETRAIN (matching reference screenshots 4 & 5) */}
+      {/* SUB-TAB 4: DRIVETRAIN */}
       {obdTab === 'drivetrain' && (
         <div className="space-y-4">
           <div className="grid md:grid-cols-2 gap-4">
-            <section className="bg-[#121215] border border-zinc-700 rounded-lg p-5 space-y-3">
-              <h3 className="font-display font-bold text-base text-zinc-100">Transmission</h3>
-              <div className="flex items-center justify-between text-xs py-2 border-b border-zinc-800">
-                <span className="text-zinc-400">Forward gears</span>
+            <section className="cockpit-card p-5 space-y-3">
+              <h3 className="font-display font-bold text-base text-zinc-100">
+                {en ? 'Transmission' : 'Transmisi'}
+              </h3>
+              <div className="flex items-center justify-between text-xs py-2 border-b border-zinc-800/80">
+                <span className="text-zinc-400">{en ? 'Forward gears' : 'Gigi maju'}</span>
                 <span className="font-mono font-semibold text-zinc-100">{obd.drivetrainInfo.forwardGears}</span>
               </div>
-              <h3 className="font-display font-bold text-base text-zinc-100 pt-2">Transfer case</h3>
+              <h3 className="font-display font-bold text-base text-zinc-100 pt-2">
+                {en ? 'Transfer case' : 'Transfer case'}
+              </h3>
               <div className="flex items-center justify-between gap-2 text-xs py-1">
-                <span className="text-zinc-400">Transfer case</span>
+                <span className="text-zinc-400">{en ? 'Transfer case' : 'Transfer case'}</span>
                 <span className="font-medium text-zinc-100 text-right">{obd.drivetrainInfo.transferCase}</span>
               </div>
             </section>
 
-            <section className="bg-[#121215] border border-zinc-700 rounded-lg overflow-hidden">
-              <div className="grid grid-cols-2 divide-x divide-zinc-800 border-b border-zinc-800">
+            <section className="cockpit-card overflow-hidden">
+              <div className="grid grid-cols-2 divide-x divide-zinc-800/90 border-b border-zinc-800/90">
                 <div className="p-3.5">
-                  <span className="text-[11px] text-zinc-400 block">Shift response</span>
+                  <span className="text-[11px] font-mono uppercase tracking-[0.05em] text-zinc-400 block">
+                    {en ? 'Shift response' : 'Respon perpindahan'}
+                  </span>
                   <span className="text-sm font-semibold text-zinc-100">{obd.drivetrainInfo.shiftResponse}</span>
                 </div>
                 <div className="p-3.5">
-                  <span className="text-[11px] text-zinc-400 block">Clutch condition</span>
+                  <span className="text-[11px] font-mono uppercase tracking-[0.05em] text-zinc-400 block">
+                    {en ? 'Clutch condition' : 'Kondisi kopling'}
+                  </span>
                   <span className="text-sm font-semibold text-zinc-100">{obd.drivetrainInfo.clutchCondition}</span>
                 </div>
               </div>
-              <div className="grid grid-cols-2 divide-x divide-zinc-800 border-b border-zinc-800">
+              <div className="grid grid-cols-2 divide-x divide-zinc-800/90 border-b border-zinc-800/90">
                 <div className="p-3.5">
-                  <span className="text-[11px] text-zinc-400 block">Clutch temperature</span>
+                  <span className="text-[11px] font-mono uppercase tracking-[0.05em] text-zinc-400 block">
+                    {en ? 'Clutch temp' : 'Suhu kopling'}
+                  </span>
                   <span className="font-mono tabular-nums text-sm font-semibold text-zinc-100">
                     {obd.drivetrainInfo.clutchTempC} °C
                   </span>
                 </div>
                 <div className="p-3.5">
-                  <span className="text-[11px] text-zinc-400 block">Fluid quality</span>
+                  <span className="text-[11px] font-mono uppercase tracking-[0.05em] text-zinc-400 block">
+                    {en ? 'Fluid quality' : 'Kualitas oli'}
+                  </span>
                   <span className="font-mono tabular-nums text-sm font-semibold text-emerald-400">
                     {obd.drivetrainInfo.fluidQualityPct}%
                   </span>
                 </div>
               </div>
               <div className="p-3.5">
-                <span className="text-[11px] text-zinc-400 block">Fluid level</span>
+                <span className="text-[11px] font-mono uppercase tracking-[0.05em] text-zinc-400 block">
+                  {en ? 'Fluid level' : 'Level oli'}
+                </span>
                 <span className="font-mono tabular-nums text-sm font-semibold text-emerald-400">
                   {obd.drivetrainInfo.fluidLevelPct}%
                 </span>
@@ -1121,48 +1151,49 @@ export function TelemetryTab({
           </div>
 
           <div className="grid md:grid-cols-2 gap-4">
-            <section className="bg-[#121215] border border-zinc-700 rounded-lg p-5 space-y-3">
-              <h3 className="font-display font-bold text-base text-zinc-100">Differentials</h3>
-              <div className="space-y-3 divide-y divide-zinc-800 text-xs">
-                <div className="pb-2.5 space-y-1.5">
+            <section className="cockpit-card p-5 space-y-3">
+              <h3 className="font-display font-bold text-base text-zinc-100">
+                {en ? 'Differentials' : 'Differential'}
+              </h3>
+              <div className="space-y-3 divide-y divide-zinc-800/80 text-xs">
+                <div className="pb-2.5 space-y-1">
                   <div className="flex justify-between gap-2">
-                    <span className="text-zinc-400">Front differential</span>
+                    <span className="text-zinc-400">{en ? 'Front differential' : 'Differential depan'}</span>
                     <span className="font-medium text-zinc-100 text-right">{obd.drivetrainInfo.frontDiff}</span>
                   </div>
-                  <span className="inline-block font-mono text-[11px] px-2 py-0.5 rounded bg-zinc-800 text-zinc-300">
+                  <div className="font-mono text-[11px] text-zinc-400">
                     Final drive {obd.drivetrainInfo.frontFinalDrive.toFixed(2)}:1
-                  </span>
+                  </div>
                 </div>
                 <div className="py-2.5 flex justify-between gap-2">
-                  <span className="text-zinc-400">Center coupling</span>
+                  <span className="text-zinc-400">{en ? 'Center coupling' : 'Koppel tengah'}</span>
                   <span className="font-medium text-zinc-100 text-right">{obd.drivetrainInfo.transferCase}</span>
                 </div>
-                <div className="pt-2.5 space-y-1.5">
+                <div className="pt-2.5 space-y-1">
                   <div className="flex justify-between gap-2">
-                    <span className="text-zinc-400">Rear differential</span>
+                    <span className="text-zinc-400">{en ? 'Rear differential' : 'Differential belakang'}</span>
                     <span className="font-medium text-zinc-100 text-right">{obd.drivetrainInfo.rearDiff}</span>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-zinc-800 text-zinc-300">
-                      Final drive {obd.drivetrainInfo.rearFinalDrive.toFixed(2)}:1
-                    </span>
-                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-zinc-800 text-zinc-300">
-                      Preload {obd.drivetrainInfo.rearPreloadNm} Nm
-                    </span>
+                  <div className="flex flex-wrap gap-3 font-mono text-[11px] text-zinc-400">
+                    <span>Final drive {obd.drivetrainInfo.rearFinalDrive.toFixed(2)}:1</span>
+                    <span>·</span>
+                    <span>Preload {obd.drivetrainInfo.rearPreloadNm} Nm</span>
                   </div>
                 </div>
               </div>
             </section>
 
-            <section className="bg-[#121215] border border-zinc-700 rounded-lg p-5 space-y-3">
-              <h3 className="font-display font-bold text-base text-zinc-100">Drivetrain status</h3>
-              <div className="divide-y divide-zinc-800 text-xs">
+            <section className="cockpit-card p-5 space-y-3">
+              <h3 className="font-display font-bold text-base text-zinc-100">
+                {en ? 'Drivetrain status' : 'Status drivetrain'}
+              </h3>
+              <div className="divide-y divide-zinc-800/80 text-xs">
                 <div className="flex items-center justify-between py-2.5">
-                  <span className="text-zinc-400">Clutch</span>
+                  <span className="text-zinc-400">{en ? 'Clutch' : 'Kopling'}</span>
                   <span className="font-semibold text-emerald-400">{obd.drivetrainInfo.clutchCondition}</span>
                 </div>
                 <div className="flex items-center justify-between py-2.5">
-                  <span className="text-zinc-400">Transmission condition</span>
+                  <span className="text-zinc-400">{en ? 'Transmission condition' : 'Kondisi transmisi'}</span>
                   <span className="font-semibold text-emerald-400">{obd.drivetrainInfo.transmissionCondition}</span>
                 </div>
               </div>
@@ -1171,125 +1202,28 @@ export function TelemetryTab({
         </div>
       )}
 
-      {/* Dual-UDP Setup Guide & 1-Click Lua Installer */}
-      <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="font-display font-semibold text-base text-zinc-100">
-              {inDesktopApp
-                ? 'Koneksi BeamNG Langsung (Tanpa Python)'
-                : 'Panduan Dual-UDP (OutGauge + Ekstensi Lua BeamNG)'}
-            </h3>
-            <p className="text-xs text-zinc-400 mt-0.5 max-w-2xl">
-              {inDesktopApp
-                ? 'Aplikasi Windows v1.1 ini sudah punya penerima UDP bawaan di port 4444 (OutGauge) & 4446 (Lua Extended). Cukup aktifkan OutGauge di BeamNG dan klik pasang ekstensi Lua di bawah.'
-                : 'Aktifkan OutGauge (port 4444) dan taruh ekstensi Lua ringan (port 4446) agar OBD Scanner & Auto-Tune Live bisa membaca data langsung dari BeamNG. Di versi Windows (.exe) v1.1, penerima UDP sudah tertanam tanpa perlu Python.'}
-            </p>
-          </div>
-
-          <div className="inline-flex rounded bg-[#121215] border border-zinc-700 p-0.5">
-            <button
-              type="button"
-              aria-pressed={guideTab === 'lua'}
-              onClick={() => setGuideTab('lua')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded cursor-pointer ${
-                guideTab === 'lua'
-                  ? 'bg-orange-500 text-[#18181b] font-semibold'
-                  : 'text-zinc-300 hover:text-zinc-100'
-              }`}
-            >
-              <FileCode className="w-3.5 h-3.5" />
-              Ekstensi Lua
-            </button>
-            <button
-              type="button"
-              aria-pressed={guideTab === 'python'}
-              onClick={() => setGuideTab('python')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded cursor-pointer ${
-                guideTab === 'python'
-                  ? 'bg-orange-500 text-[#18181b] font-semibold'
-                  : 'text-zinc-300 hover:text-zinc-100'
-              }`}
-            >
-              <Code2 className="w-3.5 h-3.5" />
-              {inDesktopApp ? 'Bridge Cadangan (Web)' : 'Bridge Python'}
-            </button>
-          </div>
-        </div>
-
-        {inDesktopApp && (
-          <div className="rounded-md bg-[#121215] border border-emerald-500/40 p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-1">
-              <div className="text-xs font-semibold text-emerald-300">
-                Pasang otomatis ke folder user BeamNG.drive
-              </div>
-              <p className="text-[11px] text-zinc-400">
-                Menaruh <code className="font-mono text-zinc-200">rls_telemetry_sender.lua</code> ke <code className="font-mono text-zinc-300">lua\vehicle\extensions\auto\</code> secara otomatis.
-              </p>
-              {luaInstallResult && (
-                <p
-                  className={`text-[11px] font-medium pt-1 ${
-                    luaInstallResult.ok ? 'text-emerald-400' : 'text-amber-400'
-                  }`}
-                >
-                  {luaInstallResult.message}
-                </p>
-              )}
-            </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <button
-                type="button"
-                onClick={openBeamngLuaFolder}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-600 text-zinc-200 hover:border-zinc-400 cursor-pointer"
-              >
-                <FolderOpen className="w-3.5 h-3.5" />
-                Buka Folder
-              </button>
-              <button
-                type="button"
-                disabled={luaInstalling}
-                onClick={handleInstallLua}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded bg-emerald-500 text-[#18181b] hover:bg-emerald-400 disabled:opacity-60 cursor-pointer"
-              >
-                <HardDriveDownload className="w-3.5 h-3.5" />
-                {luaInstalling ? 'Memasang...' : 'Pasang Ekstensi Lua (1-Klik)'}
-              </button>
-            </div>
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center justify-end gap-2">
+      {/* Slim Lua / Connection Settings Shortcut Bar */}
+      {onOpenSettings && (
+        <div className="cockpit-well px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <span className="text-zinc-400">
+            {inDesktopApp
+              ? en
+                ? 'Built-in UDP Bridge (ports 4444 & 4446) is active without Python. Lua extension syncs automatically.'
+                : 'Bridge UDP bawaan (port 4444 & 4446) aktif tanpa Python. Ekstensi Lua tersinkron otomatis.'
+              : en
+                ? 'Need the BeamNG Lua extension or bridge script?'
+                : 'Butuh setup ekstensi Lua BeamNG atau script bridge?'}
+          </span>
           <button
             type="button"
-            onClick={() => copyScript(guideTab)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-600 text-zinc-200 hover:border-orange-500 cursor-pointer"
+            onClick={() => onOpenSettings('lua')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-zinc-700 text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors cursor-pointer shrink-0"
           >
-            {copiedScript === guideTab ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                Tersalin
-              </>
-            ) : (
-              <>
-                <Copy className="w-3.5 h-3.5" />
-                Salin {activeFileName}
-              </>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => downloadScript(guideTab)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded bg-orange-500 text-[#18181b] hover:bg-orange-400 cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Download {activeFileName}
+            <Settings className="w-3.5 h-3.5" />
+            {en ? 'Lua & Connection Settings' : 'Setelan Lua & Koneksi'}
           </button>
         </div>
-
-        <pre className="bg-[#121215] border border-zinc-700 rounded p-4 text-[11px] font-mono text-zinc-300 overflow-x-auto max-h-56">
-          {activeScript}
-        </pre>
-      </section>
+      )}
     </div>
   );
 }

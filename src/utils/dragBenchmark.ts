@@ -17,7 +17,7 @@ export function createDefaultDragLab(): DragLabState {
       trapSpeedKmh: 214,
       zeroToHundredSec: 3.18,
       sixtyFtSec: 1.76,
-      notes: 'Setup awal sebelum tuning (masih default)',
+      notes: 'Initial baseline before tuning (default)',
     },
     runs: [],
     activeRunId: null,
@@ -46,8 +46,10 @@ export function estimateDragAfterMetrics(
   baseline: DragTimeMetrics,
   setup: VehicleSetup,
   tune: TuningState,
-  adviceList: MechanicAdvice[]
+  adviceList: MechanicAdvice[],
+  lang: 'en' | 'id' = 'id'
 ): DragEstimateResult {
+  const en = lang === 'en';
   const { suspension: sus, alignment: aln, engine: eng, transmission: tr } = tune;
   const reasons: string[] = [];
 
@@ -58,26 +60,50 @@ export function estimateDragAfterMetrics(
     const label = setup.drivetrain === '4wd' ? '4WD (4H)' : 'AWD';
     if (pDiff <= 3.5 && sus.tirePressureFront >= 21 && sus.tirePressureFront <= 25 && sus.tirePressureRear >= 19 && sus.tirePressureRear <= 23) {
       traction += 16;
-      reasons.push(`Tekanan ban ${label} seimbang → launch lebih lurus & minim slip`);
+      reasons.push(
+        en
+          ? `Balanced ${label} tire pressure → straighter launch with less slip`
+          : `Tekanan ban ${label} seimbang → launch lebih lurus & minim slip`
+      );
     } else if (pDiff >= 7) {
       traction -= 18;
-      reasons.push(`Tekanan ban depan-belakang terlalu timpang → bikin loss traksi & ${setup.drivetrain === '4wd' ? 'transfer case' : 'center diff'} stres`);
+      reasons.push(
+        en
+          ? `Front/rear PSI split too wide → costs grip and stresses the ${setup.drivetrain === '4wd' ? 'transfer case' : 'center diff'}`
+          : `Tekanan ban depan-belakang terlalu timpang → bikin loss traksi & ${setup.drivetrain === '4wd' ? 'transfer case' : 'center diff'} stres`
+      );
     }
   } else if (setup.drivetrain === 'rwd') {
     if (sus.tirePressureRear >= 14 && sus.tirePressureRear <= 19) {
       traction += 15;
-      reasons.push('Tekanan ban belakang rendah → bite aspal lebih kuat saat start');
+      reasons.push(
+        en
+          ? 'Lower rear tire pressure → stronger launch bite'
+          : 'Tekanan ban belakang rendah → bite aspal lebih kuat saat start'
+      );
     } else if (sus.tirePressureRear > 28) {
       traction -= 14;
-      reasons.push('Ban belakang terlalu keras → gampang wheelspin di 60ft');
+      reasons.push(
+        en
+          ? 'Rear tires too hard → prone to 60ft wheelspin'
+          : 'Ban belakang terlalu keras → gampang wheelspin di 60ft'
+      );
     }
   } else {
     if (sus.tirePressureFront >= 16 && sus.tirePressureFront <= 21) {
       traction += 14;
-      reasons.push('Tekanan ban depan ideal untuk traksi launch FWD');
+      reasons.push(
+        en
+          ? 'Ideal front tire pressure for FWD launch grip'
+          : 'Tekanan ban depan ideal untuk traksi launch FWD'
+      );
     } else if (sus.tirePressureFront > 29) {
       traction -= 12;
-      reasons.push('Ban depan terlalu keras untuk start FWD');
+      reasons.push(
+        en
+          ? 'Front tires too hard for a FWD launch'
+          : 'Ban depan terlalu keras untuk start FWD'
+      );
     }
   }
 
@@ -87,14 +113,22 @@ export function estimateDragAfterMetrics(
     traction += 7;
   } else if (avgAbsCamber >= 2.2) {
     traction -= 10;
-    reasons.push('Camber terlalu miring negatif → tapak ban lurus berkurang');
+    reasons.push(
+      en
+        ? 'Excess negative camber → smaller straight-line contact patch'
+        : 'Camber terlalu miring negatif → tapak ban lurus berkurang'
+    );
   }
 
   // 2. Skor transfer bobot suspensi (launch score)
   let launch = 72;
   if (sus.springRear >= sus.springFront * 1.1) {
     launch += 10;
-    reasons.push('Spring belakang lebih kokoh → transfer bobot saat start mantap');
+    reasons.push(
+      en
+        ? 'Firmer rear springs → cleaner weight transfer on launch'
+        : 'Spring belakang lebih kokoh → transfer bobot saat start mantap'
+    );
   } else if (sus.springFront > sus.springRear * 1.25) {
     launch -= 9;
   }
@@ -104,7 +138,11 @@ export function estimateDragAfterMetrics(
   if (setup.aspiration === 'turbo' || setup.aspiration === 'diesel') {
     if (eng.maxAntiLagPower >= 0.45 && eng.maxAntiLagPower <= 0.85) {
       launch += 10;
-      reasons.push('Anti-lag aktif → boost cepat penuh sejak lepas garis start');
+      reasons.push(
+        en
+          ? 'Anti-lag active → full boost builds faster off the line'
+          : 'Anti-lag aktif → boost cepat penuh sejak lepas garis start'
+      );
     } else if (eng.maxAntiLagPower < 0.15) {
       launch -= 5;
     }
@@ -121,10 +159,18 @@ export function estimateDragAfterMetrics(
   let shift = 82;
   if (maxDropPct <= 0.28) {
     shift += 13;
-    reasons.push('Jarak antar gigi rapat → jarum RPM tetap di puncak tenaga');
+    reasons.push(
+      en
+        ? 'Tight gear spacing → keeps RPM inside peak power'
+        : 'Jarak antar gigi rapat → jarum RPM tetap di puncak tenaga'
+    );
   } else if (maxDropPct >= 0.42) {
     shift -= 18;
-    reasons.push('Drop RPM upshift kejauhan → tenaga sempat bolong di perpindahan gigi');
+    reasons.push(
+      en
+        ? 'Wide upshift RPM drop → power falls off between gears'
+        : 'Drop RPM upshift kejauhan → tenaga sempat bolong di perpindahan gigi'
+    );
   }
   if (eng.rpmCutTime <= 0.05) {
     shift += 5;

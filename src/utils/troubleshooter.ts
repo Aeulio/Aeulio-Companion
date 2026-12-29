@@ -160,3 +160,168 @@ export const TROUBLESHOOT_SYMPTOMS: TroubleshootSymptom[] = [
     ],
   },
 ];
+
+export const TROUBLESHOOT_SYMPTOMS_EN: TroubleshootSymptom[] = [
+  {
+    id: 'understeer-entry',
+    title: 'Understeer on corner entry',
+    summary: 'You turn the wheel but the front tires push straight ahead on braking or turn-in.',
+    commonGoals: ['track', 'rally', 'daily_cargo'],
+    steps: [
+      {
+        label: 'Soften front springs by 10–15%',
+        detail: 'Helps weight shift smoothly onto the front tires for better turn-in bite.',
+        fixLabel: 'Soften Front Springs (-10%)',
+        patch: { suspension: { springFront: 64000, bumpFront: 5600 } },
+      },
+      {
+        label: 'Add front negative camber',
+        detail: 'Keeps the front contact patch flat as the chassis rolls through corners.',
+        fixLabel: 'Set Front Camber -2.6%',
+        patch: { alignment: { camberFront: -2.6 } },
+      },
+      {
+        label: 'Drop front tire pressure by 1.5–2 PSI',
+        detail: 'Widens the front contact patch when tires are cool.',
+        fixLabel: 'Set Front Tires 26.5 PSI',
+        patch: { suspension: { tirePressureFront: 26.5 } },
+      },
+      {
+        label: 'Add a touch of front toe-out',
+        detail: 'Sharpens initial steering response on corner entry.',
+        fixLabel: 'Set Front Toe -0.20%',
+        patch: { alignment: { toeAdjustFront: -0.2 } },
+      },
+    ],
+  },
+  {
+    id: 'oversteer-exit',
+    title: 'Oversteer on corner exit',
+    summary: 'The car turns in cleanly, then the rear steps out when you get back on the throttle.',
+    commonGoals: ['track', 'drift', 'rally'],
+    steps: [
+      {
+        label: 'Soften rear springs and bump',
+        detail: 'Lets the rear squat under power so the tires keep biting.',
+        fixLabel: 'Soften Rear',
+        patch: { suspension: { springRear: 52000, bumpRear: 4800 } },
+      },
+      {
+        label: 'Add slight rear toe-in',
+        detail: 'Helps the rear track straight when applying power out of a corner.',
+        fixLabel: 'Set Rear Toe +0.25%',
+        patch: { alignment: { toeAdjustRear: 0.25 } },
+      },
+      {
+        label: 'Trim 1st–2nd gear boost (turbo)',
+        detail: 'Smooths out sudden torque spikes coming out of tight corners.',
+        fixLabel: 'Tone Down Anti-lag',
+        patch: { engine: { maxAntiLagPower: 0.25 } },
+      },
+      {
+        label: 'Lower rear tire pressure',
+        detail: 'Improves forward grip exiting the apex.',
+        fixLabel: 'Set Rear Tires 24 PSI',
+        patch: { suspension: { tirePressureRear: 24 } },
+      },
+    ],
+  },
+  {
+    id: 'launch-wheelspin',
+    title: 'Wheelspin off the line',
+    summary: 'RPM jumps straight to redline on launch while the car barely moves.',
+    commonGoals: ['drag', 'track'],
+    steps: [
+      {
+        label: 'Lower driven tire pressures',
+        detail: 'Sidewall flex widens the contact patch during hard launches.',
+        fixLabel: 'Set AWD Drag Pressures (23.5 / 20.5)',
+        patch: { suspension: { tirePressureFront: 23.5, tirePressureRear: 20.5 } },
+      },
+      {
+        label: 'Square up camber near 0°',
+        detail: 'Too much negative camber reduces rubber touching the strip in a straight line.',
+        fixLabel: 'Set Camber -0.2%',
+        patch: { alignment: { camberFront: -0.2, camberRear: -0.2 } },
+      },
+      {
+        label: 'Loosen front rebound, stiffen rear',
+        detail: 'Transfers weight cleanly onto the rear axle without bouncing.',
+        fixLabel: 'Apply Launch Damping',
+        patch: { suspension: { reboundFront: 4600, bumpRear: 6600, reboundRear: 9600 } },
+      },
+      {
+        label: 'Hold back 1st gear boost',
+        detail: 'Avoid full peak boost in 1st gear when the surface is slick.',
+      },
+    ],
+  },
+  {
+    id: 'cargo-body-roll',
+    title: 'Heavy body roll while hauling',
+    summary: 'The truck sways side to side and the rear sags under full cargo.',
+    commonGoals: ['daily_cargo'],
+    steps: [
+      {
+        label: 'Stiffen rear springs for load',
+        detail: 'Prevents the rear suspension from riding on the bump stops.',
+        fixLabel: 'Stiffen Rear Springs (82,000)',
+        patch: { suspension: { springRear: 82000 } },
+      },
+      {
+        label: 'Increase front and rear rebound',
+        detail: 'Settles cargo sway quickly in one motion instead of wallowing.',
+        fixLabel: 'Apply Hauling Rebound',
+        patch: { suspension: { reboundFront: 9800, reboundRear: 12200 } },
+      },
+      {
+        label: 'Raise rear tire pressure',
+        detail: 'Keeps the tire sidewalls firm under heavy axle loads.',
+        fixLabel: 'Set Tires 36 / 44 PSI',
+        patch: { suspension: { tirePressureFront: 36, tirePressureRear: 44 } },
+      },
+      {
+        label: 'Add slight rear rake (+m)',
+        detail: 'Raising rear height +0.02 to +0.04 m keeps the chassis level once loaded.',
+        fixLabel: 'Raise Rear Height',
+        patch: { suspension: { heightRear: 0.04 } },
+      },
+    ],
+  },
+  {
+    id: 'braking-instability',
+    title: 'Rear wobbles under hard braking',
+    summary: 'The back end feels light and squirms when braking from high speed.',
+    commonGoals: ['track', 'rally', 'daily_cargo'],
+    steps: [
+      {
+        label: 'Raise rear rebound damping',
+        detail: 'Controls rear lift as weight shifts forward onto the nose.',
+        fixLabel: 'Set Rear Rebound 11,500',
+        patch: { suspension: { reboundRear: 11500 } },
+      },
+      {
+        label: 'Lower brake force if locking up',
+        detail: 'Keeps wheels turning near peak grip so steering stays responsive.',
+        fixLabel: 'Set Brake Force 96%',
+        patch: { alignment: { brakeForcePct: 96 } },
+      },
+      {
+        label: 'Add slight rear toe-in',
+        detail: 'Toe-in (+0.15% to +0.30%) self-centers the rear wheels under braking.',
+        fixLabel: 'Set Rear Toe +0.25%',
+        patch: { alignment: { toeAdjustRear: 0.25 } },
+      },
+      {
+        label: 'Firm up front bump slightly',
+        detail: 'Reduces sharp nose dive at initial brake bite.',
+        fixLabel: 'Set Front Bump 7,800',
+        patch: { suspension: { bumpFront: 7800 } },
+      },
+    ],
+  },
+];
+
+export function getTroubleshootSymptoms(lang: 'en' | 'id'): TroubleshootSymptom[] {
+  return lang === 'en' ? TROUBLESHOOT_SYMPTOMS_EN : TROUBLESHOOT_SYMPTOMS;
+}

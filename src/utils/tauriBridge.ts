@@ -58,17 +58,22 @@ export async function fetchNativeUdpStatus(): Promise<NativeUdpStatus | null> {
 }
 
 export async function installBeamngLuaExtension(
-  luaContent: string
+  luaContent: string,
+  lang: 'en' | 'id' = 'id'
 ): Promise<InstallLuaResult | null> {
   if (!isTauriRuntime()) return null;
   try {
     const { invoke } = await import('@tauri-apps/api/core');
-    return await invoke<InstallLuaResult>('install_beamng_lua', { luaContent });
+    return await invoke<InstallLuaResult>('install_beamng_lua', { luaContent, lang });
   } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
     return {
       ok: false,
       installedPaths: [],
-      message: `Gagal memasang ekstensi Lua: ${err instanceof Error ? err.message : String(err)}`,
+      message:
+        lang === 'en'
+          ? `Failed to install Lua extension: ${msg}`
+          : `Gagal memasang ekstensi Lua: ${msg}`,
     };
   }
 }

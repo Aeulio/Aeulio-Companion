@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Download, FileJson, Upload, X } from 'lucide-react';
 import { SAMPLE_PC_CONFIG } from '../data/presets';
+import { useI18n } from '../i18n/I18nContext';
 import { ParsedPcResult } from '../types/tuning';
 import { parseBeamNgPcJson } from '../utils/pcParser';
 
@@ -10,6 +11,7 @@ interface PcImportModalProps {
 }
 
 export function PcImportModal({ onClose, onApply }: PcImportModalProps) {
+  const { t } = useI18n();
   const [dragOver, setDragOver] = useState(false);
   const [parsed, setParsed] = useState<ParsedPcResult | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -54,20 +56,20 @@ export function PcImportModal({ onClose, onApply }: PcImportModalProps) {
       className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Import file .pc BeamNG"
+      aria-label={t.importModal.title}
     >
-      <div className="bg-[#27272a] border border-zinc-700 rounded-lg w-full max-w-2xl max-h-[90vh] flex flex-col">
-        <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-zinc-700">
+      <div className="cockpit-card w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl">
+        <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-zinc-800/90 bg-[#101013]">
           <div className="flex items-center gap-2">
             <FileJson className="w-5 h-5 text-orange-400" />
             <h2 className="font-display font-bold text-lg text-zinc-100">
-              Import File .pc BeamNG
+              {t.importModal.title}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Tutup dialog import .pc"
+            aria-label={t.importModal.closeAria}
             className="text-zinc-400 hover:text-white p-1 rounded cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -100,7 +102,10 @@ export function PcImportModal({ onClose, onApply }: PcImportModalProps) {
             />
             <Upload className="w-7 h-7 text-zinc-400 mx-auto mb-2" />
             <p className="text-sm text-zinc-200">
-              Tarik & lepas file <span className="font-mono text-orange-400">.pc</span> dari folder <code className="text-xs font-mono text-zinc-400">vehicles/&lt;mobil&gt;/</code>
+              {t.importModal.dropPrefix}
+              <span className="font-mono text-orange-400">.pc</span>
+              {t.importModal.dropMiddle}
+              <code className="text-xs font-mono text-zinc-400">vehicles/&lt;car&gt;/</code>
             </p>
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
               <button
@@ -108,14 +113,14 @@ export function PcImportModal({ onClose, onApply }: PcImportModalProps) {
                 onClick={() => fileRef.current?.click()}
                 className="px-4 py-2 text-xs font-semibold rounded bg-orange-500 text-[#18181b] hover:bg-orange-400 cursor-pointer"
               >
-                Pilih File .pc / JSON
+                {t.importModal.pickFile}
               </button>
               <button
                 type="button"
                 onClick={handleLoadSample}
                 className="px-3.5 py-2 text-xs font-medium rounded border border-zinc-600 text-zinc-200 hover:border-zinc-400 cursor-pointer"
               >
-                Muat Contoh .pc
+                {t.importModal.loadSample}
               </button>
               <button
                 type="button"
@@ -123,7 +128,7 @@ export function PcImportModal({ onClose, onApply }: PcImportModalProps) {
                 className="inline-flex items-center gap-1 px-3 py-2 text-xs text-zinc-300 hover:text-white cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                Unduh Contoh
+                {t.importModal.downloadSample}
               </button>
             </div>
           </div>
@@ -135,10 +140,10 @@ export function PcImportModal({ onClose, onApply }: PcImportModalProps) {
           )}
 
           {parsed && parsed.success && (
-            <div className="bg-[#121215] border border-zinc-700 rounded-md overflow-hidden">
+            <div className="cockpit-well overflow-hidden">
               <div className="px-4 py-2.5 border-b border-zinc-700 flex items-center justify-between text-xs">
                 <span className="text-emerald-400 font-medium">
-                  {parsed.fileName} · {parsed.matchedFields.length} variabel terbaca
+                  {t.importModal.varsRead(parsed.fileName, parsed.matchedFields.length)}
                 </span>
                 {parsed.modelName && (
                   <span className="font-mono text-zinc-400">
@@ -167,7 +172,7 @@ export function PcImportModal({ onClose, onApply }: PcImportModalProps) {
             onClick={onClose}
             className="px-4 py-2 text-xs font-medium rounded border border-zinc-600 text-zinc-200 hover:border-zinc-400 cursor-pointer"
           >
-            Batal
+            {t.importModal.cancel}
           </button>
           <button
             type="button"
@@ -175,7 +180,7 @@ export function PcImportModal({ onClose, onApply }: PcImportModalProps) {
             onClick={() => parsed && onApply(parsed)}
             className="px-4 py-2 text-xs font-semibold rounded bg-orange-500 text-[#18181b] hover:bg-orange-400 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
-            Terapkan ke Dashboard
+            {t.importModal.apply}
           </button>
         </div>
       </div>

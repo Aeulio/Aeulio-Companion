@@ -6,14 +6,30 @@ import {
 } from '../types/tuning';
 import { calcRpmAtSpeed, BAR_TO_PSI } from './physics';
 
-function formatIdNum(val: number, decimals = 0): string {
-  return val.toLocaleString('id-ID', {
+type EngineLang = 'en' | 'id';
+
+function formatNum(val: number, decimals = 0, lang: EngineLang = 'id'): string {
+  return val.toLocaleString(lang === 'en' ? 'en-US' : 'id-ID', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });
 }
 
-function goalLabel(goal: VehicleSetup['goal']): string {
+function goalLabel(goal: VehicleSetup['goal'], lang: EngineLang): string {
+  if (lang === 'en') {
+    switch (goal) {
+      case 'drag':
+        return 'drag racing';
+      case 'track':
+        return 'track/circuit';
+      case 'drift':
+        return 'drifting';
+      case 'rally':
+        return 'rally/off-road';
+      case 'daily_cargo':
+        return 'daily/cargo hauling';
+    }
+  }
   switch (goal) {
     case 'drag':
       return 'drag race';
@@ -30,12 +46,16 @@ function goalLabel(goal: VehicleSetup['goal']): string {
 
 export function evaluateMechanicAdvice(
   setup: VehicleSetup,
-  tune: TuningState
+  tune: TuningState,
+  lang: EngineLang = 'id'
 ): MechanicAdvice[] {
+  const en = lang === 'en';
+  const fixLbl = en ? 'Apply Fix' : 'Terapkan Saran Mekanik';
+  const fmt = (v: number, d = 0) => formatNum(v, d, lang);
   const advice: MechanicAdvice[] = [];
   const bands = getGoalTargetBands(setup.goal, setup.drivetrain);
   const { suspension: sus, alignment: aln, differentials: diff, engine: eng, transmission: tr } = tune;
-  const gText = goalLabel(setup.goal);
+  const gText = goalLabel(setup.goal, lang);
   const isBoosted =
     setup.aspiration === 'turbo' ||
     setup.aspiration === 'supercharged' ||
@@ -43,7 +63,7 @@ export function evaluateMechanicAdvice(
   const isEv = setup.aspiration === 'ev';
   const isDiesel = setup.aspiration === 'diesel';
 
-  // 1. SPRING RATE DEPAN
+  // 1. FRONT SPRING RATE
   const sfIdealMid = Math.round(
     (bands.springFront.idealMin + bands.springFront.idealMax) / 2
   );
@@ -52,11 +72,13 @@ export function evaluateMechanicAdvice(
       id: 'spring-front-stiff',
       severity: sus.springFront > bands.springFront.idealMax * 1.35 ? 'critical' : 'warning',
       category: 'suspension',
-      title: 'Spring depan terlalu keras',
-      message: `Wah, spring depan ${formatIdNum(sus.springFront)} N/m terlalu keras untuk ${gText}. Ban gampang mantul dan grip depan bisa hilang di permukaan nggak rata; coba empukin ke ~${formatIdNum(bands.springFront.idealMin)}–${formatIdNum(bands.springFront.idealMax)} N/m.`,
-      currentText: `${formatIdNum(sus.springFront)} N/m`,
-      targetText: `${formatIdNum(bands.springFront.idealMin)}–${formatIdNum(bands.springFront.idealMax)} N/m`,
-      fixLabel: 'Terapkan Saran Mekanik',
+      title: en ? 'Front springs too stiff' : 'Spring depan terlalu keras',
+      message: en
+        ? `${fmt(sus.springFront)} N/m front springs are stiff for ${gText}. The front tires will skip over bumps and lose grip. Soften toward ${fmt(bands.springFront.idealMin)}–${fmt(bands.springFront.idealMax)} N/m.`
+        : `Spring depan ${fmt(sus.springFront)} N/m terlalu keras untuk ${gText}. Ban gampang mantul dan kehilangan grip di permukaan tidak rata; turunkan ke ${fmt(bands.springFront.idealMin)}–${fmt(bands.springFront.idealMax)} N/m.`,
+      currentText: `${fmt(sus.springFront)} N/m`,
+      targetText: `${fmt(bands.springFront.idealMin)}–${fmt(bands.springFront.idealMax)} N/m`,
+      fixLabel: fixLbl,
       patch: { suspension: { springFront: sfIdealMid } },
     });
   } else if (sus.springFront < bands.springFront.idealMin * 0.92) {
@@ -64,16 +86,18 @@ export function evaluateMechanicAdvice(
       id: 'spring-front-soft',
       severity: sus.springFront < bands.springFront.idealMin * 0.72 ? 'critical' : 'warning',
       category: 'suspension',
-      title: 'Spring depan terlalu empuk',
-      message: `Spring depan ${formatIdNum(sus.springFront)} N/m kelewat empuk buat ${gText}. Hidung mobil bakal gampang nungging (nose dive) dan limbung. Naikkin ke kisaran ${formatIdNum(bands.springFront.idealMin)}–${formatIdNum(bands.springFront.idealMax)} N/m.`,
-      currentText: `${formatIdNum(sus.springFront)} N/m`,
-      targetText: `${formatIdNum(bands.springFront.idealMin)}–${formatIdNum(bands.springFront.idealMax)} N/m`,
-      fixLabel: 'Terapkan Saran Mekanik',
+      title: en ? 'Front springs too soft' : 'Spring depan terlalu empuk',
+      message: en
+        ? `${fmt(sus.springFront)} N/m front springs are soft for ${gText}, causing dive under braking and extra body roll. Raise into ${fmt(bands.springFront.idealMin)}–${fmt(bands.springFront.idealMax)} N/m.`
+        : `Spring depan ${fmt(sus.springFront)} N/m terlalu empuk untuk ${gText}. Hidung gampang menukik dan bodi limbung; naikkan ke ${fmt(bands.springFront.idealMin)}–${fmt(bands.springFront.idealMax)} N/m.`,
+      currentText: `${fmt(sus.springFront)} N/m`,
+      targetText: `${fmt(bands.springFront.idealMin)}–${fmt(bands.springFront.idealMax)} N/m`,
+      fixLabel: fixLbl,
       patch: { suspension: { springFront: sfIdealMid } },
     });
   }
 
-  // 2. SPRING RATE BELAKANG
+  // 2. REAR SPRING RATE
   const srIdealMid = Math.round(
     (bands.springRear.idealMin + bands.springRear.idealMax) / 2
   );
@@ -82,11 +106,13 @@ export function evaluateMechanicAdvice(
       id: 'spring-rear-stiff',
       severity: 'warning',
       category: 'suspension',
-      title: 'Spring belakang kelewat kaku',
-      message: `Belakang di ${formatIdNum(sus.springRear)} N/m bikin pantat gampang selip atau loncat-loncat di ${gText}. Turunin ke ${formatIdNum(bands.springRear.idealMin)}–${formatIdNum(bands.springRear.idealMax)} N/m biar traksi lebih nempel.`,
-      currentText: `${formatIdNum(sus.springRear)} N/m`,
-      targetText: `${formatIdNum(bands.springRear.idealMin)}–${formatIdNum(bands.springRear.idealMax)} N/m`,
-      fixLabel: 'Terapkan Saran Mekanik',
+      title: en ? 'Rear springs too stiff' : 'Spring belakang kelewat kaku',
+      message: en
+        ? `${fmt(sus.springRear)} N/m rear springs make the rear hop and break traction in ${gText}. Soften to ${fmt(bands.springRear.idealMin)}–${fmt(bands.springRear.idealMax)} N/m.`
+        : `Spring belakang ${fmt(sus.springRear)} N/m bikin buritan gampang selip atau loncat di ${gText}. Turunkan ke ${fmt(bands.springRear.idealMin)}–${fmt(bands.springRear.idealMax)} N/m.`,
+      currentText: `${fmt(sus.springRear)} N/m`,
+      targetText: `${fmt(bands.springRear.idealMin)}–${fmt(bands.springRear.idealMax)} N/m`,
+      fixLabel: fixLbl,
       patch: { suspension: { springRear: srIdealMid } },
     });
   } else if (sus.springRear < bands.springRear.idealMin * 0.9) {
@@ -94,19 +120,22 @@ export function evaluateMechanicAdvice(
       id: 'spring-rear-soft',
       severity: setup.goal === 'daily_cargo' ? 'critical' : 'warning',
       category: 'suspension',
-      title: 'Spring belakang kurang menopang',
-      message:
-        setup.goal === 'daily_cargo'
-          ? `Spring belakang ${formatIdNum(sus.springRear)} N/m terlalu empuk kalau bawa kargo — pantat bisa ambles & limbung. Naikkin ke ${formatIdNum(bands.springRear.idealMin)}–${formatIdNum(bands.springRear.idealMax)} N/m.`
-          : `Spring belakang ${formatIdNum(sus.springRear)} N/m terlalu lemas buat ${gText}. Idealnya di ${formatIdNum(bands.springRear.idealMin)}–${formatIdNum(bands.springRear.idealMax)} N/m biar respon sasis padat.`,
-      currentText: `${formatIdNum(sus.springRear)} N/m`,
-      targetText: `${formatIdNum(bands.springRear.idealMin)}–${formatIdNum(bands.springRear.idealMax)} N/m`,
-      fixLabel: 'Terapkan Saran Mekanik',
+      title: en ? 'Rear springs under-sprung' : 'Spring belakang kurang menopang',
+      message: en
+        ? setup.goal === 'daily_cargo'
+          ? `${fmt(sus.springRear)} N/m rear springs will sag and sway under cargo. Stiffen to ${fmt(bands.springRear.idealMin)}–${fmt(bands.springRear.idealMax)} N/m.`
+          : `${fmt(sus.springRear)} N/m rear springs feel loose for ${gText}. Raise to ${fmt(bands.springRear.idealMin)}–${fmt(bands.springRear.idealMax)} N/m.`
+        : setup.goal === 'daily_cargo'
+          ? `Spring belakang ${fmt(sus.springRear)} N/m terlalu empuk saat bawa kargo. Naikkan ke ${fmt(bands.springRear.idealMin)}–${fmt(bands.springRear.idealMax)} N/m.`
+          : `Spring belakang ${fmt(sus.springRear)} N/m kurang padat untuk ${gText}. Naikkan ke ${fmt(bands.springRear.idealMin)}–${fmt(bands.springRear.idealMax)} N/m.`,
+      currentText: `${fmt(sus.springRear)} N/m`,
+      targetText: `${fmt(bands.springRear.idealMin)}–${fmt(bands.springRear.idealMax)} N/m`,
+      fixLabel: fixLbl,
       patch: { suspension: { springRear: srIdealMid } },
     });
   }
 
-  // 3. DAMPING RATIO (Rebound vs Bump)
+  // 3. DAMPING RATIO
   const frontRebRatio = sus.bumpFront > 0 ? sus.reboundFront / sus.bumpFront : 0;
   if (setup.goal !== 'drag' && frontRebRatio < 1.15) {
     const recReb = Math.round(sus.bumpFront * 1.5);
@@ -114,16 +143,18 @@ export function evaluateMechanicAdvice(
       id: 'damping-rebound-low',
       severity: 'warning',
       category: 'suspension',
-      title: 'Rebound depan kurang nahan',
-      message: `Rasio rebound/bump depan cuma ${frontRebRatio.toFixed(2)}x. Habis kena gundukan, suspensi bakal mental balik terlalu cepat. Set rebound depan ke ~${formatIdNum(recReb)} N/m/s (sekitar 1,5× bump).`,
-      currentText: `${formatIdNum(sus.reboundFront)} N/m/s`,
-      targetText: `~${formatIdNum(recReb)} N/m/s`,
-      fixLabel: 'Terapkan Saran Mekanik',
+      title: en ? 'Front rebound damping too low' : 'Rebound depan kurang nahan',
+      message: en
+        ? `Front rebound/bump ratio is ${frontRebRatio.toFixed(2)}x, so the nose bounces back quickly over bumps. Raise rebound to about ${fmt(recReb)} N/m/s (1.5x bump).`
+        : `Rasio rebound/bump depan cuma ${frontRebRatio.toFixed(2)}x sehingga suspensi cepat memantul balik. Set rebound depan ke ~${fmt(recReb)} N/m/s (sekitar 1,5x bump).`,
+      currentText: `${fmt(sus.reboundFront)} N/m/s`,
+      targetText: `~${fmt(recReb)} N/m/s`,
+      fixLabel: fixLbl,
       patch: { suspension: { reboundFront: recReb } },
     });
   }
 
-  // 4. TIRE PRESSURE IMBALANCE (khusus AWD/4WD drag & umum)
+  // 4. TIRE PRESSURE IMBALANCE
   const pDiff = Math.abs(sus.tirePressureFront - sus.tirePressureRear);
   const isAllWheel = setup.drivetrain === 'awd' || setup.drivetrain === '4wd';
   const dtLabel = setup.drivetrain.toUpperCase();
@@ -142,11 +173,13 @@ export function evaluateMechanicAdvice(
       id: 'tire-awd-drag-imbalance',
       severity: pDiff >= 8 ? 'critical' : 'warning',
       category: 'suspension',
-      title: `Tekanan ban ${dtLabel} drag timpang`,
-      message: `Untuk ${dtLabel} drag, tekanan ban depan ${sus.tirePressureFront.toFixed(1)} PSI vs belakang ${sus.tirePressureRear.toFixed(1)} PSI terlalu timpang (beda ${pDiff.toFixed(1)} PSI). Biar ${setup.drivetrain === '4wd' ? 'transfer case 4H & diff' : 'center diff'} nggak stres & launch lurus, ratakan ke ${setup.drivetrain === '4wd' ? '21–25 PSI depan & 19–23 PSI belakang' : '22–25 PSI depan & 19–22 PSI belakang'}.`,
+      title: en ? `${dtLabel} drag tire pressures uneven` : `Tekanan ban ${dtLabel} drag timpang`,
+      message: en
+        ? `Front ${sus.tirePressureFront.toFixed(1)} PSI vs rear ${sus.tirePressureRear.toFixed(1)} PSI is ${pDiff.toFixed(1)} PSI apart. Balance them to ${recPf.toFixed(1)} / ${recPr.toFixed(1)} PSI so the ${setup.drivetrain === '4wd' ? '4H transfer case' : 'center diff'} tracks straight.`
+        : `Tekanan ban depan ${sus.tirePressureFront.toFixed(1)} PSI vs belakang ${sus.tirePressureRear.toFixed(1)} PSI terpaut ${pDiff.toFixed(1)} PSI. Samakan ke ${recPf.toFixed(1)} / ${recPr.toFixed(1)} PSI agar ${setup.drivetrain === '4wd' ? 'transfer case 4H' : 'center diff'} tetap lurus saat start.`,
       currentText: `${sus.tirePressureFront.toFixed(1)} / ${sus.tirePressureRear.toFixed(1)} PSI`,
       targetText: `${recPf.toFixed(1)} / ${recPr.toFixed(1)} PSI`,
-      fixLabel: 'Terapkan Saran Mekanik',
+      fixLabel: fixLbl,
       patch: { suspension: { tirePressureFront: recPf, tirePressureRear: recPr } },
     });
   } else {
@@ -166,11 +199,13 @@ export function evaluateMechanicAdvice(
         id: 'tire-pressure-range',
         severity: pDiff >= 12 && isAllWheel ? 'critical' : 'warning',
         category: 'suspension',
-        title: 'Tekanan ban meleset dari target',
-        message: `Tekanan ban sekarang (${sus.tirePressureFront.toFixed(1)} PSI depan / ${sus.tirePressureRear.toFixed(1)} PSI belakang) kurang pas buat ${gText} ${setup.drivetrain.toUpperCase()}. Coba setel ke ${bands.tirePressureFront.idealMin}–${bands.tirePressureFront.idealMax} PSI depan & ${bands.tirePressureRear.idealMin}–${bands.tirePressureRear.idealMax} PSI belakang.`,
+        title: en ? 'Tire pressures outside target' : 'Tekanan ban meleset dari target',
+        message: en
+          ? `${sus.tirePressureFront.toFixed(1)} / ${sus.tirePressureRear.toFixed(1)} PSI is outside the ideal range for ${dtLabel} ${gText}. Aim for ${bands.tirePressureFront.idealMin}–${bands.tirePressureFront.idealMax} PSI front and ${bands.tirePressureRear.idealMin}–${bands.tirePressureRear.idealMax} PSI rear.`
+          : `Tekanan ${sus.tirePressureFront.toFixed(1)} / ${sus.tirePressureRear.toFixed(1)} PSI kurang pas untuk ${dtLabel} ${gText}. Target idealnya ${bands.tirePressureFront.idealMin}–${bands.tirePressureFront.idealMax} PSI depan dan ${bands.tirePressureRear.idealMin}–${bands.tirePressureRear.idealMax} PSI belakang.`,
         currentText: `${sus.tirePressureFront.toFixed(1)} / ${sus.tirePressureRear.toFixed(1)} PSI`,
         targetText: `${pfIdeal} / ${prIdeal} PSI`,
-        fixLabel: 'Terapkan Saran Mekanik',
+        fixLabel: fixLbl,
         patch: { suspension: { tirePressureFront: pfIdeal, tirePressureRear: prIdeal } },
       });
     }
@@ -182,11 +217,13 @@ export function evaluateMechanicAdvice(
       id: 'rally-height-low',
       severity: 'warning',
       category: 'suspension',
-      title: 'Ground clearance rally terlalu ceper',
-      message: `Tinggi suspensi depan (${sus.heightFront.toFixed(3)} m) rawan mentok bump-stop & nyangkut batu pas rally. Naikkin ke kisaran +0.030 sampai +0.090 m.`,
+      title: en ? 'Rally ride height too low' : 'Ground clearance rally terlalu ceper',
+      message: en
+        ? `Front height (${sus.heightFront.toFixed(3)} m) risks bottoming out on rocks and landings. Raise it between +0.030 and +0.090 m.`
+        : `Tinggi depan (${sus.heightFront.toFixed(3)} m) rawan mentok batu saat rally. Naikkan ke kisaran +0.030 sampai +0.090 m.`,
       currentText: `${sus.heightFront.toFixed(3)} m`,
       targetText: '+0.060 m',
-      fixLabel: 'Terapkan Saran Mekanik',
+      fixLabel: fixLbl,
       patch: { suspension: { heightFront: 0.06, heightRear: Math.max(0.055, sus.heightRear) } },
     });
   } else if (setup.goal === 'track' && sus.heightFront > 0.015) {
@@ -194,11 +231,13 @@ export function evaluateMechanicAdvice(
       id: 'track-height-high',
       severity: 'warning',
       category: 'suspension',
-      title: 'Center of gravity terlalu tinggi',
-      message: `Buat sirkuit, tinggi depan +${sus.heightFront.toFixed(3)} m bikin body roll terasa banget. Coba turunin ke -0.050 sampai -0.020 m (asal nggak gesrot fender).`,
+      title: en ? 'Ride height too tall for track' : 'Center of gravity terlalu tinggi',
+      message: en
+        ? `Front height +${sus.heightFront.toFixed(3)} m adds extra body roll on circuit corners. Drop to -0.050 to -0.020 m if tires clear the fenders.`
+        : `Tinggi depan +${sus.heightFront.toFixed(3)} m bikin body roll terasa di sirkuit. Turunkan ke -0.050 sampai -0.020 m selama tidak gesrot fender.`,
       currentText: `+${sus.heightFront.toFixed(3)} m`,
       targetText: '-0.035 m',
-      fixLabel: 'Terapkan Saran Mekanik',
+      fixLabel: fixLbl,
       patch: { suspension: { heightFront: -0.035, heightRear: -0.025 } },
     });
   }
@@ -212,11 +251,13 @@ export function evaluateMechanicAdvice(
       id: 'camber-front-excess',
       severity: 'warning',
       category: 'alignment',
-      title: 'Camber depan terlalu miring negatif',
-      message: `Camber depan ${aln.camberFront.toFixed(2)}% terlalu ekstrem untuk ${gText}. Kontak ban saat lurus/ngerem jadi berkurang; tarik ke ${bands.camberFront.idealMin} s/d ${bands.camberFront.idealMax}%.`,
+      title: en ? 'Excessive front negative camber' : 'Camber depan terlalu miring negatif',
+      message: en
+        ? `${aln.camberFront.toFixed(2)}% front camber shrinks the straight-line braking patch for ${gText}. Pull back into ${bands.camberFront.idealMin}% to ${bands.camberFront.idealMax}%.`
+        : `Camber depan ${aln.camberFront.toFixed(2)}% terlalu ekstrem untuk ${gText}. Tarik kembali ke ${bands.camberFront.idealMin} s/d ${bands.camberFront.idealMax}%.`,
       currentText: `${aln.camberFront.toFixed(2)}%`,
       targetText: `${cfIdeal.toFixed(2)}%`,
-      fixLabel: 'Terapkan Saran Mekanik',
+      fixLabel: fixLbl,
       patch: { alignment: { camberFront: cfIdeal } },
     });
   } else if (aln.camberFront > bands.camberFront.idealMax + 0.8) {
@@ -224,11 +265,13 @@ export function evaluateMechanicAdvice(
       id: 'camber-front-positive',
       severity: 'warning',
       category: 'alignment',
-      title: 'Camber depan kurang menggigit di tikungan',
-      message: `Di ${gText}, camber depan ${aln.camberFront.toFixed(2)}% bikin bahu ban luar kerja terlalu berat. Tambahin camber negatif ke ${bands.camberFront.idealMin} s/d ${bands.camberFront.idealMax}%.`,
+      title: en ? 'Not enough front camber' : 'Camber depan kurang menggigit di tikungan',
+      message: en
+        ? `At ${aln.camberFront.toFixed(2)}%, the outer tire shoulder takes too much load in ${gText}. Add negative camber to ${bands.camberFront.idealMin}%–${bands.camberFront.idealMax}%.`
+        : `Di ${gText}, camber depan ${aln.camberFront.toFixed(2)}% membebani bahu ban luar. Tambah negatif ke ${bands.camberFront.idealMin} s/d ${bands.camberFront.idealMax}%.`,
       currentText: `${aln.camberFront.toFixed(2)}%`,
       targetText: `${cfIdeal.toFixed(2)}%`,
-      fixLabel: 'Terapkan Saran Mekanik',
+      fixLabel: fixLbl,
       patch: { alignment: { camberFront: cfIdeal } },
     });
   }
@@ -241,11 +284,13 @@ export function evaluateMechanicAdvice(
       id: 'toe-front-wild',
       severity: 'warning',
       category: 'alignment',
-      title: 'Toe depan terlalu liar',
-      message: `Toe depan ${aln.toeAdjustFront.toFixed(2)}% bikin setir gelisah pas lurus dan ban cepat habis. Rapatkan ke ${tfIdeal.toFixed(2)}%.`,
+      title: en ? 'Front toe too aggressive' : 'Toe depan terlalu liar',
+      message: en
+        ? `${aln.toeAdjustFront.toFixed(2)}% front toe makes the car wander on straights and wears tires faster. Bring it near ${tfIdeal.toFixed(2)}%.`
+        : `Toe depan ${aln.toeAdjustFront.toFixed(2)}% bikin setir gelisah di jalur lurus. Rapatkan ke ${tfIdeal.toFixed(2)}%.`,
       currentText: `${aln.toeAdjustFront.toFixed(2)}%`,
       targetText: `${tfIdeal.toFixed(2)}%`,
-      fixLabel: 'Terapkan Saran Mekanik',
+      fixLabel: fixLbl,
       patch: { alignment: { toeAdjustFront: tfIdeal } },
     });
   }
@@ -256,11 +301,13 @@ export function evaluateMechanicAdvice(
       id: 'brake-overboost',
       severity: 'warning',
       category: 'alignment',
-      title: 'Tenaga rem kelewat galak',
-      message: `Brake Force ${aln.brakeForcePct}% gampang bikin ban mengunci (lock-up) kalau nggak pakai ABS. Turunin ke ${bands.brakeForcePct.idealMin}–${bands.brakeForcePct.idealMax}% biar modulasi pedal enak.`,
+      title: en ? 'Brake force too high' : 'Tenaga rem kelewat galak',
+      message: en
+        ? `${aln.brakeForcePct}% brake force locks tires easily without ABS. Lower to ${bands.brakeForcePct.idealMin}–${bands.brakeForcePct.idealMax}% for better modulation.`
+        : `Brake Force ${aln.brakeForcePct}% gampang mengunci ban tanpa ABS. Turunkan ke ${bands.brakeForcePct.idealMin}–${bands.brakeForcePct.idealMax}%.`,
       currentText: `${aln.brakeForcePct}%`,
       targetText: '102%',
-      fixLabel: 'Terapkan Saran Mekanik',
+      fixLabel: fixLbl,
       patch: { alignment: { brakeForcePct: 102 } },
     });
   }
@@ -271,11 +318,13 @@ export function evaluateMechanicAdvice(
       id: 'brake-bias-rear-heavy',
       severity: 'warning',
       category: 'alignment',
-      title: 'Brake bias terlalu ke belakang',
-      message: `Front/Rear Bias ${aln.brakeBiasFrontPct}% bikin pantat mobil gampang ngunci & melintir pas hard braking. Naikkin bias depan ke ${bands.brakeBiasFrontPct.idealMin}–${bands.brakeBiasFrontPct.idealMax}%.`,
+      title: en ? 'Brake bias too far rear' : 'Brake bias terlalu ke belakang',
+      message: en
+        ? `${aln.brakeBiasFrontPct}% front bias makes the rear lock and step out under hard braking. Move forward to ${bands.brakeBiasFrontPct.idealMin}–${bands.brakeBiasFrontPct.idealMax}%.`
+        : `Front/Rear Bias ${aln.brakeBiasFrontPct}% bikin belakang mudah mengunci saat ngerem keras. Naikkan ke ${bands.brakeBiasFrontPct.idealMin}–${bands.brakeBiasFrontPct.idealMax}%.`,
       currentText: `${aln.brakeBiasFrontPct}%`,
       targetText: `${biasMid}%`,
-      fixLabel: 'Terapkan Saran Mekanik',
+      fixLabel: fixLbl,
       patch: { alignment: { brakeBiasFrontPct: biasMid } },
     });
   } else if (aln.brakeBiasFrontPct > bands.brakeBiasFrontPct.idealMax + 6) {
@@ -283,16 +332,18 @@ export function evaluateMechanicAdvice(
       id: 'brake-bias-front-heavy',
       severity: 'warning',
       category: 'alignment',
-      title: 'Brake bias terlalu berat ke depan',
-      message: `Front/Rear Bias ${aln.brakeBiasFrontPct}% bikin rem depan cepat lock-up sementara rem belakang nganggur. Seimbangkan ke ${bands.brakeBiasFrontPct.idealMin}–${bands.brakeBiasFrontPct.idealMax}%.`,
+      title: en ? 'Brake bias too far front' : 'Brake bias terlalu berat ke depan',
+      message: en
+        ? `${aln.brakeBiasFrontPct}% front bias overworks the front brakes while the rears barely help. Balance to ${bands.brakeBiasFrontPct.idealMin}–${bands.brakeBiasFrontPct.idealMax}%.`
+        : `Front/Rear Bias ${aln.brakeBiasFrontPct}% bikin rem depan cepat ngunci sementara belakang kurang bekerja. Seimbangkan ke ${bands.brakeBiasFrontPct.idealMin}–${bands.brakeBiasFrontPct.idealMax}%.`,
       currentText: `${aln.brakeBiasFrontPct}%`,
       targetText: `${biasMid}%`,
-      fixLabel: 'Terapkan Saran Mekanik',
+      fixLabel: fixLbl,
       patch: { alignment: { brakeBiasFrontPct: biasMid } },
     });
   }
 
-  // 7B. RACE DIFFERENTIAL (hanya jika Race / Adjustable Differential terpasang)
+  // 7B. RACE DIFFERENTIAL
   if (diff && diff.hasRaceDiff) {
     const isAllWheelDiff = setup.drivetrain === 'awd' || setup.drivetrain === '4wd';
     if (isAllWheelDiff && setup.goal === 'drift' && diff.centerTorqueSplitPct < 70) {
@@ -300,11 +351,13 @@ export function evaluateMechanicAdvice(
         id: 'diff-center-drift-split',
         severity: 'warning',
         category: 'transmission',
-        title: 'Torque split center diff kurang ke belakang buat drift',
-        message: `Center Base Torque Split ${diff.centerTorqueSplitPct}% masih terlalu netral buat drift. Geser ke 75–85% biar tenaga dominan ke roda belakang tapi depan tetap bantu narik sudut.`,
+        title: en ? 'Center diff split too neutral for drift' : 'Torque split center diff kurang ke belakang',
+        message: en
+          ? `${diff.centerTorqueSplitPct}% rear split pulls too evenly for drifting. Shift to 75–85% rear bias.`
+          : `Center Base Torque Split ${diff.centerTorqueSplitPct}% masih terlalu netral untuk drift. Geser ke 75–85%.`,
         currentText: `${diff.centerTorqueSplitPct}%`,
         targetText: '80%',
-        fixLabel: 'Terapkan Saran Mekanik',
+        fixLabel: fixLbl,
         patch: { differentials: { centerTorqueSplitPct: 80 } },
       });
     } else if (isAllWheelDiff && setup.goal === 'rally' && diff.centerTorqueSplitPct > 72) {
@@ -312,11 +365,13 @@ export function evaluateMechanicAdvice(
         id: 'diff-center-rally-split',
         severity: 'warning',
         category: 'transmission',
-        title: 'Torque split terlalu belakang buat rally/off-road',
-        message: `Di tanah/gravel, Base Torque Split ${diff.centerTorqueSplitPct}% gampang bikin oversteer liar. Tarik lebih seimbang ke ~50–60%.`,
+        title: en ? 'Torque split too rear-biased for gravel' : 'Torque split terlalu belakang untuk rally',
+        message: en
+          ? `${diff.centerTorqueSplitPct}% rear split causes twitchy oversteer on gravel. Balance closer to 50–60%.`
+          : `Di tanah/gravel, Base Torque Split ${diff.centerTorqueSplitPct}% mudah bikin oversteer liar. Seimbangkan ke ~50–60%.`,
         currentText: `${diff.centerTorqueSplitPct}%`,
         targetText: '55%',
-        fixLabel: 'Terapkan Saran Mekanik',
+        fixLabel: fixLbl,
         patch: { differentials: { centerTorqueSplitPct: 55 } },
       });
     } else if (isAllWheelDiff && setup.goal === 'drag' && diff.centerPowerLockPct < 30) {
@@ -324,11 +379,13 @@ export function evaluateMechanicAdvice(
         id: 'diff-center-drag-lock',
         severity: 'warning',
         category: 'transmission',
-        title: 'Center Power Lock kurang menggigit buat launch drag',
-        message: `Power Lock Rate center diff (${diff.centerPowerLockPct}%) agak longgar buat launch ${setup.drivetrain.toUpperCase()} bertenaga besar. Naikkin ke 35–55% biar torsi nggak bocor.`,
+        title: en ? 'Center diff lock too soft for launch' : 'Center Power Lock kurang menggigit',
+        message: en
+          ? `${diff.centerPowerLockPct}% power lock lets torque bleed off on high-power ${setup.drivetrain.toUpperCase()} launches. Raise to 35–55%.`
+          : `Power Lock Rate ${diff.centerPowerLockPct}% agak longgar saat launch ${setup.drivetrain.toUpperCase()}. Naikkan ke 35–55%.`,
         currentText: `${diff.centerPowerLockPct}%`,
         targetText: '40%',
-        fixLabel: 'Terapkan Saran Mekanik',
+        fixLabel: fixLbl,
         patch: { differentials: { centerPowerLockPct: 40 } },
       });
     }
@@ -338,28 +395,32 @@ export function evaluateMechanicAdvice(
         id: 'diff-rear-drift-lock',
         severity: 'warning',
         category: 'transmission',
-        title: 'Rear Power Lock kurang ngunci untuk drift',
-        message: `Rear Power Lock Rate ${diff.rearPowerLockPct}% bisa bikin tenaga lari ke satu ban belakang doang. Naikkin ke 75–95% & preload ~160–200 N/m biar slide konsisten.`,
+        title: en ? 'Rear diff lock too low for drift' : 'Rear Power Lock kurang ngunci untuk drift',
+        message: en
+          ? `${diff.rearPowerLockPct}% rear power lock lets the inside tire spin alone. Raise to 75–95% with ~180 N/m preload.`
+          : `Rear Power Lock Rate ${diff.rearPowerLockPct}% bikin tenaga lari ke satu roda saja. Naikkan ke 75–95% dengan preload ~180 N/m.`,
         currentText: `${diff.rearPowerLockPct}%`,
         targetText: '85%',
-        fixLabel: 'Terapkan Saran Mekanik',
+        fixLabel: fixLbl,
         patch: { differentials: { rearPowerLockPct: 85, rearPreloadNm: 180 } },
       });
     }
   }
 
-  // 8. ENGINE MANAGEMENT (kecuali EV)
+  // 8. ENGINE MANAGEMENT
   if (!isEv) {
     if (!isDiesel && isBoosted && eng.targetAfr > 12.6) {
       advice.push({
         id: 'afr-lean-boost',
         severity: eng.targetAfr > 13.4 ? 'critical' : 'warning',
         category: 'engine',
-        title: 'AFR terlalu kering (lean) untuk mesin boost',
-        message: `Target AFR ${eng.targetAfr.toFixed(1)} bahaya banget buat mesin turbo/supercharger saat boost masuk — suhu ruang bakar meroket & rawan knocking! Tebalin ke 11.4–12.0.`,
+        title: en ? 'AFR too lean under boost' : 'AFR terlalu kering (lean) untuk mesin boost',
+        message: en
+          ? `Target AFR ${eng.targetAfr.toFixed(1)} runs dangerously hot under boost and risks knock. Richen to 11.4–12.0.`
+          : `Target AFR ${eng.targetAfr.toFixed(1)} rawan panas berlebih dan knocking saat boost masuk. Tebalkan ke 11.4–12.0.`,
         currentText: `${eng.targetAfr.toFixed(1)} AFR`,
         targetText: '11.6 AFR',
-        fixLabel: 'Terapkan Saran Mekanik',
+        fixLabel: fixLbl,
         patch: { engine: { targetAfr: 11.6 } },
       });
     } else if (!isDiesel && !isBoosted && eng.targetAfr < 11.8) {
@@ -367,11 +428,13 @@ export function evaluateMechanicAdvice(
         id: 'afr-rich-na',
         severity: 'warning',
         category: 'engine',
-        title: 'AFR NA terlalu basah (rich)',
-        message: `Mesin NA di AFR ${eng.targetAfr.toFixed(1)} kebanyakan bensin — tenaga atas jadi loyo dan busi cepat kotor. Keringin dikit ke 12.6–13.1.`,
+        title: en ? 'NA AFR running too rich' : 'AFR NA terlalu basah (rich)',
+        message: en
+          ? `${eng.targetAfr.toFixed(1)} AFR on a naturally aspirated build costs top-end power. Lean out toward 12.6–13.1.`
+          : `Mesin NA di AFR ${eng.targetAfr.toFixed(1)} kebanyakan bensin sehingga tenaga atas loyo. Sesuaikan ke 12.6–13.1.`,
         currentText: `${eng.targetAfr.toFixed(1)} AFR`,
         targetText: '12.8 AFR',
-        fixLabel: 'Terapkan Saran Mekanik',
+        fixLabel: fixLbl,
         patch: { engine: { targetAfr: 12.8 } },
       });
     }
@@ -381,11 +444,13 @@ export function evaluateMechanicAdvice(
         id: 'timing-too-advanced',
         severity: 'critical',
         category: 'engine',
-        title: 'Ignition timing kelewat maju saat boost',
-        message: `Timing ${eng.ignitionTimingDeg.toFixed(1)}° terlalu agresif buat mesin turbo/blower. Risiko ngelitik/detonasi tinggi; mundurin ke 14°–18° biar blok mesin awet.`,
+        title: en ? 'Ignition timing too advanced for boost' : 'Ignition timing kelewat maju saat boost',
+        message: en
+          ? `${eng.ignitionTimingDeg.toFixed(1)}° risks detonation under boost. Pull back into 14°–18°.`
+          : `Timing ${eng.ignitionTimingDeg.toFixed(1)}° terlalu agresif untuk mesin boost. Mundurkan ke 14°–18° supaya mesin aman.`,
         currentText: `${eng.ignitionTimingDeg.toFixed(1)}°`,
         targetText: '16.0°',
-        fixLabel: 'Terapkan Saran Mekanik',
+        fixLabel: fixLbl,
         patch: { engine: { ignitionTimingDeg: 16 } },
       });
     }
@@ -398,11 +463,13 @@ export function evaluateMechanicAdvice(
           id: 'boost-cut-too-close',
           severity: 'critical',
           category: 'engine',
-          title: 'Boost Cut terlalu dekat dengan target boost',
-          message: `Boost target puncak ${maxGearBoost.toFixed(2)} Bar sudah mepet/melewati Boost Cut ${eng.boostCutBar.toFixed(2)} Bar. Mobil bakal nyendat-nyendat (fuel cut) pas ngegas! Naikkin Boost Cut ke ${safeCut.toFixed(2)} Bar.`,
+          title: en ? 'Boost cut too close to target' : 'Boost Cut terlalu dekat dengan target boost',
+          message: en
+            ? `Peak boost ${maxGearBoost.toFixed(2)} Bar is brushing the ${eng.boostCutBar.toFixed(2)} Bar cut limit. Raise cut to ${safeCut.toFixed(2)} Bar to prevent fuel cut.`
+            : `Boost puncak ${maxGearBoost.toFixed(2)} Bar terlalu mepet dengan Boost Cut ${eng.boostCutBar.toFixed(2)} Bar. Naikkan ke ${safeCut.toFixed(2)} Bar agar tidak nyendat.`,
           currentText: `${eng.boostCutBar.toFixed(2)} Bar`,
           targetText: `${safeCut.toFixed(2)} Bar`,
-          fixLabel: 'Terapkan Saran Mekanik',
+          fixLabel: fixLbl,
           patch: { engine: { boostCutBar: safeCut } },
         });
       }
@@ -414,11 +481,13 @@ export function evaluateMechanicAdvice(
           id: 'wastegate-too-soft',
           severity: 'warning',
           category: 'engine',
-          title: 'Per wastegate terlalu lemah',
-          message: `Wastegate ${eng.wastegatePsi.toFixed(1)} PSI susah nahan target boost ${maxGearBoost.toFixed(2)} Bar (~${maxTargetPsi.toFixed(1)} PSI). Naikkin ke sekitar ${recWg.toFixed(1)} PSI biar boost stabil.`,
+          title: en ? 'Wastegate spring too soft' : 'Per wastegate terlalu lemah',
+          message: en
+            ? `A ${eng.wastegatePsi.toFixed(1)} PSI spring struggles to hold ${maxGearBoost.toFixed(2)} Bar (~${maxTargetPsi.toFixed(1)} PSI). Step up to around ${recWg.toFixed(1)} PSI.`
+            : `Wastegate ${eng.wastegatePsi.toFixed(1)} PSI susah menahan target boost ${maxGearBoost.toFixed(2)} Bar (~${maxTargetPsi.toFixed(1)} PSI). Naikkan ke ~${recWg.toFixed(1)} PSI.`,
           currentText: `${eng.wastegatePsi.toFixed(1)} PSI`,
           targetText: `${recWg.toFixed(1)} PSI`,
-          fixLabel: 'Terapkan Saran Mekanik',
+          fixLabel: fixLbl,
           patch: { engine: { wastegatePsi: recWg } },
         });
       }
@@ -429,17 +498,19 @@ export function evaluateMechanicAdvice(
         id: 'antilag-daily-high',
         severity: 'warning',
         category: 'engine',
-        title: 'Anti-lag ketinggian untuk hauling/daily',
-        message: `Max Anti-lag ${Math.round(eng.maxAntiLagPower * 100)}% bikin suhu turbo cepat mendidih dan boros BBM saat harian. Turunin ke 0.15–0.25 atau matiin pas jalan santai.`,
+        title: en ? 'Anti-lag too high for daily hauling' : 'Anti-lag ketinggian untuk hauling/daily',
+        message: en
+          ? `${Math.round(eng.maxAntiLagPower * 100)}% anti-lag spikes turbo heat and fuel burn on daily drives. Lower to 15–25%.`
+          : `Max Anti-lag ${Math.round(eng.maxAntiLagPower * 100)}% bikin turbo cepat panas dan boros BBM saat harian. Turunkan ke 15–25%.`,
         currentText: `${Math.round(eng.maxAntiLagPower * 100)}%`,
         targetText: '20%',
-        fixLabel: 'Terapkan Saran Mekanik',
+        fixLabel: fixLbl,
         patch: { engine: { maxAntiLagPower: 0.2 } },
       });
     }
   }
 
-  // 9. TRANSMISI & EVALUASI KHUSUS DAILY / HAULING KARGO
+  // 9. TRANSMISSION & HAULING
   const firstRatio = tr.gearRatios[0] ?? 1;
   const topRatio = tr.gearRatios[tr.gearRatios.length - 1] ?? 0.8;
   const topCruiseRpm = Math.round(
@@ -461,11 +532,13 @@ export function evaluateMechanicAdvice(
         id: 'cargo-first-too-tall',
         severity: 'critical',
         category: 'transmission',
-        title: 'Gigi 1 terlalu panjang buat start di tanjakan',
-        message: `Total reduksi gigi 1 (${firstRatio.toFixed(2)} × FD ${tr.finalDrive.toFixed(2)} = ${effectiveFirst.toFixed(1)}) terlalu berat buat start bawa kargo ${tr.cargoWeightTons.toFixed(1)} ton di tanjakan! Kopling bisa kebakar. Pendekin gigi 1 ke ~${newRatios[0].toFixed(2)} biar torsi awal ngangkat enteng.`,
-        currentText: `Total ${effectiveFirst.toFixed(1)} (G1: ${firstRatio.toFixed(2)})`,
+        title: en ? '1st gear too tall for uphill starts' : 'Gigi 1 terlalu panjang buat start di tanjakan',
+        message: en
+          ? `Total 1st gear reduction (${effectiveFirst.toFixed(1)}) is tall for pulling ${tr.cargoWeightTons.toFixed(1)} tons uphill. Shorten 1st gear to ~${newRatios[0].toFixed(2)}.`
+          : `Total reduksi gigi 1 (${effectiveFirst.toFixed(1)}) terlalu berat untuk muatan ${tr.cargoWeightTons.toFixed(1)} ton di tanjakan. Pendekkan ke ~${newRatios[0].toFixed(2)}.`,
+        currentText: en ? `Total ${effectiveFirst.toFixed(1)} (G1: ${firstRatio.toFixed(2)})` : `Total ${effectiveFirst.toFixed(1)} (G1: ${firstRatio.toFixed(2)})`,
         targetText: `G1: ${newRatios[0].toFixed(2)}`,
-        fixLabel: 'Terapkan Saran Mekanik',
+        fixLabel: fixLbl,
         patch: { transmission: { gearRatios: newRatios } },
       });
     }
@@ -484,11 +557,13 @@ export function evaluateMechanicAdvice(
         id: 'cargo-cruise-rpm-high',
         severity: 'warning',
         category: 'transmission',
-        title: 'RPM cruise gigi tertinggi terlalu boros',
-        message: `Di kecepatan cruise ${tr.cruiseSpeedKmh} km/h pakai gigi ${tr.gearCount} (${topRatio.toFixed(2)}), mesin muter ${formatIdNum(topCruiseRpm)} RPM — agak boros BBM dan berisik. Panjangin gigi tertinggi ke ~${recTop.toFixed(2)} biar RPM turun ke zona hemat (~${formatIdNum(Math.round(maxTopCruiseRpm * 0.92))} RPM).`,
-        currentText: `${formatIdNum(topCruiseRpm)} RPM`,
-        targetText: `~${formatIdNum(Math.round(maxTopCruiseRpm * 0.92))} RPM`,
-        fixLabel: 'Terapkan Saran Mekanik',
+        title: en ? 'Highway cruise RPM too high' : 'RPM cruise gigi tertinggi terlalu boros',
+        message: en
+          ? `At ${tr.cruiseSpeedKmh} km/h in gear ${tr.gearCount}, the engine spins ${fmt(topCruiseRpm)} RPM. Lengthen top gear to ~${recTop.toFixed(2)} for quieter, more efficient cruising.`
+          : `Di ${tr.cruiseSpeedKmh} km/h gigi ${tr.gearCount}, mesin berputar ${fmt(topCruiseRpm)} RPM. Panjangkan gigi atas ke ~${recTop.toFixed(2)}.`,
+        currentText: `${fmt(topCruiseRpm)} RPM`,
+        targetText: `~${fmt(Math.round(maxTopCruiseRpm * 0.92))} RPM`,
+        fixLabel: fixLbl,
         patch: { transmission: { gearRatios: newRatios } },
       });
     } else if (topCruiseRpm < minTopCruiseRpm) {
@@ -505,11 +580,13 @@ export function evaluateMechanicAdvice(
         id: 'cargo-cruise-rpm-low',
         severity: 'warning',
         category: 'transmission',
-        title: 'RPM cruise terlalu rendah (lugging)',
-        message: `Di ${tr.cruiseSpeedKmh} km/h pakai gigi tertinggi, mesin cuma muter ${formatIdNum(topCruiseRpm)} RPM — rawan ngos-ngosan pas nyalip atau nanjak tol. Pendekin dikit gigi tertinggi ke ~${recTop.toFixed(2)}.`,
-        currentText: `${formatIdNum(topCruiseRpm)} RPM`,
-        targetText: `~${formatIdNum(Math.round(minTopCruiseRpm * 1.12))} RPM`,
-        fixLabel: 'Terapkan Saran Mekanik',
+        title: en ? 'Cruise RPM too low (lugging)' : 'RPM cruise terlalu rendah (lugging)',
+        message: en
+          ? `At ${tr.cruiseSpeedKmh} km/h in top gear, RPM drops to ${fmt(topCruiseRpm)}, making highway grades feel sluggish. Shorten top gear to ~${recTop.toFixed(2)}.`
+          : `Di ${tr.cruiseSpeedKmh} km/h gigi tertinggi, mesin cuma berputar ${fmt(topCruiseRpm)} RPM sehingga berat saat menyalip. Pendekkan ke ~${recTop.toFixed(2)}.`,
+        currentText: `${fmt(topCruiseRpm)} RPM`,
+        targetText: `~${fmt(Math.round(minTopCruiseRpm * 1.12))} RPM`,
+        fixLabel: fixLbl,
         patch: { transmission: { gearRatios: newRatios } },
       });
     } else if (effectiveFirst >= minEffectiveFirst) {
@@ -517,14 +594,15 @@ export function evaluateMechanicAdvice(
         id: 'cargo-gear-optimal',
         severity: 'optimal',
         category: 'transmission',
-        title: 'Rasio hauling & cruise sudah pas',
-        message: `Gigi 1 (total ${effectiveFirst.toFixed(1)}) kuat buat start nanjak bawa kargo ${tr.cargoWeightTons.toFixed(1)} ton, sementara cruise ${tr.cruiseSpeedKmh} km/h di gigi ${tr.gearCount} nyaman & hemat di ${formatIdNum(topCruiseRpm)} RPM.`,
-        currentText: `${formatIdNum(topCruiseRpm)} RPM`,
-        targetText: `${formatIdNum(minTopCruiseRpm)}–${formatIdNum(maxTopCruiseRpm)} RPM`,
+        title: en ? 'Hauling and cruise ratios look solid' : 'Rasio hauling & cruise sudah pas',
+        message: en
+          ? `1st gear (total ${effectiveFirst.toFixed(1)}) handles ${tr.cargoWeightTons.toFixed(1)} tons uphill, and ${tr.cruiseSpeedKmh} km/h cruises cleanly at ${fmt(topCruiseRpm)} RPM.`
+          : `Gigi 1 (total ${effectiveFirst.toFixed(1)}) kuat bawa muatan ${tr.cargoWeightTons.toFixed(1)} ton di tanjakan, dan cruise ${tr.cruiseSpeedKmh} km/h stabil di ${fmt(topCruiseRpm)} RPM.`,
+        currentText: `${fmt(topCruiseRpm)} RPM`,
+        targetText: `${fmt(minTopCruiseRpm)}–${fmt(maxTopCruiseRpm)} RPM`,
       });
     }
   } else {
-    // Cek loncatan RPM drop antar gigi untuk build performa
     let worstDrop = { gearFrom: 1, landingRpm: tr.shiftRpm, delta: 0 };
     for (let i = 0; i < tr.gearRatios.length - 1; i++) {
       const landing = Math.round(
@@ -541,24 +619,29 @@ export function evaluateMechanicAdvice(
         id: 'gear-gap-wide',
         severity: 'warning',
         category: 'transmission',
-        title: `Jarak gigi ${worstDrop.gearFrom} → ${worstDrop.gearFrom + 1} kelewat jauh`,
-        message: `Habis upshift dari gigi ${worstDrop.gearFrom} di ${formatIdNum(tr.shiftRpm)} RPM, jarum turun ke ${formatIdNum(worstDrop.landingRpm)} RPM (drop ${formatIdNum(worstDrop.delta)} RPM). Turbo bisa drop boost atau tenaga bolong; rapatin rasio gigi ${worstDrop.gearFrom}–${worstDrop.gearFrom + 1}.`,
-        currentText: `Drop ${formatIdNum(worstDrop.delta)} RPM`,
-        targetText: `< ${formatIdNum(Math.round(tr.shiftRpm * maxHealthyDeltaPct))} RPM`,
+        title: en
+          ? `Wide gap between gears ${worstDrop.gearFrom} and ${worstDrop.gearFrom + 1}`
+          : `Jarak gigi ${worstDrop.gearFrom} → ${worstDrop.gearFrom + 1} kelewat jauh`,
+        message: en
+          ? `Shifting at ${fmt(tr.shiftRpm)} RPM drops to ${fmt(worstDrop.landingRpm)} RPM (-${fmt(worstDrop.delta)} RPM). Close up gears ${worstDrop.gearFrom}–${worstDrop.gearFrom + 1} to stay in the powerband.`
+          : `Upshift dari gigi ${worstDrop.gearFrom} di ${fmt(tr.shiftRpm)} RPM turun ke ${fmt(worstDrop.landingRpm)} RPM (drop ${fmt(worstDrop.delta)} RPM). Rapatkan rasio gigi ${worstDrop.gearFrom}–${worstDrop.gearFrom + 1}.`,
+        currentText: `-${fmt(worstDrop.delta)} RPM`,
+        targetText: `< ${fmt(Math.round(tr.shiftRpm * maxHealthyDeltaPct))} RPM`,
       });
     }
   }
 
-  // Jika belum ada peringatan critical/warning sama sekali, beri pesan optimal!
   const hasIssues = advice.some((a) => a.severity !== 'optimal');
   if (!hasIssues) {
     advice.unshift({
       id: 'overall-optimal',
       severity: 'optimal',
       category: 'suspension',
-      title: 'Setup mobil sudah mantap, siap gas!',
-      message: `Semua angka utama untuk ${gText} (${setup.drivetrain.toUpperCase()}) sudah berada di rentang aman & optimal. Silakan uji di aspal BeamNG atau cek live telemetry biar makin presisi.`,
-      currentText: 'Seimbang',
+      title: en ? 'Setup looks balanced and ready' : 'Setup mobil sudah seimbang dan siap uji',
+      message: en
+        ? `Core targets for ${setup.drivetrain.toUpperCase()} ${gText} are inside the safe range. Take it out in BeamNG or open Live Telemetry to fine-tune further.`
+        : `Angka utama untuk ${gText} (${setup.drivetrain.toUpperCase()}) berada di rentang aman. Silakan uji di BeamNG atau pantau Live Telemetry untuk setelan lebih presisi.`,
+      currentText: en ? 'Balanced' : 'Seimbang',
       targetText: 'Optimal',
     });
   }

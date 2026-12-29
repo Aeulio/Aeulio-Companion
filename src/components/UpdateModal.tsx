@@ -24,17 +24,21 @@ import {
   isTauriRuntime,
   openExternalUrl,
 } from '../utils/tauriBridge';
+import { AppLanguage, useI18n } from '../i18n/I18nContext';
 
 interface UpdateModalProps {
   onClose: () => void;
 }
 
-function formatPublishedDate(iso: string | null | undefined): string | null {
+function formatPublishedDate(
+  iso: string | null | undefined,
+  lang: AppLanguage
+): string | null {
   if (!iso) return null;
   try {
     const dt = new Date(iso);
     if (Number.isNaN(dt.getTime())) return null;
-    return dt.toLocaleDateString('id-ID', {
+    return dt.toLocaleDateString(lang === 'en' ? 'en-US' : 'id-ID', {
       day: 'numeric',
       month: 'short',
       year: 'numeric',
@@ -47,6 +51,7 @@ function formatPublishedDate(iso: string | null | undefined): string | null {
 }
 
 export function UpdateModal({ onClose }: UpdateModalProps) {
+  const { lang, t } = useI18n();
   const inDesktopApp = isTauriRuntime();
   const [checking, setChecking] = useState(false);
   const [installing, setInstalling] = useState(false);
@@ -96,7 +101,7 @@ export function UpdateModal({ onClose }: UpdateModalProps) {
     await openExternalUrl(result?.releasePageUrl ?? GITHUB_RELEASES_URL);
   };
 
-  const publishedLabel = formatPublishedDate(result?.publishedAt);
+  const publishedLabel = formatPublishedDate(result?.publishedAt, lang);
 
   return createPortal(
     <div
@@ -108,14 +113,14 @@ export function UpdateModal({ onClose }: UpdateModalProps) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-lg rounded-md bg-[#18181b] border border-zinc-700 shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-800 bg-[#121215]">
+      <div className="w-full max-w-lg cockpit-card shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-800/90 bg-[#101013]">
           <div>
             <h2
               id="update-modal-title"
               className="font-display font-bold text-base text-zinc-100"
             >
-              Update Aplikasi dari GitHub
+              {t.updateModal.title}
             </h2>
             <p className="text-[11px] font-mono text-zinc-400 mt-0.5">
               {GITHUB_REPO}
@@ -124,7 +129,7 @@ export function UpdateModal({ onClose }: UpdateModalProps) {
           <button
             type="button"
             onClick={onClose}
-            aria-label="Tutup jendela update"
+            aria-label={t.updateModal.closeAria}
             className="p-1.5 rounded text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -132,9 +137,9 @@ export function UpdateModal({ onClose }: UpdateModalProps) {
         </div>
 
         <div className="p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded bg-[#121215] border border-zinc-800 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 cockpit-well px-4 py-3">
             <div>
-              <div className="text-[11px] text-zinc-400">Versi terpasang</div>
+              <div className="text-[11px] text-zinc-400">{t.updateModal.installedVersion}</div>
               <div className="font-mono text-lg font-bold text-zinc-100">
                 v{APP_VERSION}
                 {(BUILD_RUN > 0 || BUILD_SHA) && (
@@ -147,24 +152,25 @@ export function UpdateModal({ onClose }: UpdateModalProps) {
               </div>
             </div>
             <div className="text-right">
-              <div className="text-[11px] text-zinc-400">Mode</div>
+              <div className="text-[11px] text-zinc-400">{t.updateModal.mode}</div>
               <div className="text-xs font-medium text-emerald-400">
-                {inDesktopApp ? 'Windows Desktop (.exe)' : 'Web / PWA'}
+                {inDesktopApp ? t.updateModal.desktopMode : t.updateModal.webMode}
               </div>
             </div>
           </div>
 
           {!result && !checking && (
             <p className="text-xs text-zinc-400 leading-relaxed">
-              Aplikasi ini 100% offline. Pengecekan ke GitHub hanya dijalankan saat
-              kamu menekan tombol <strong className="text-zinc-200">Cek Update Sekarang</strong> di bawah.
+              {t.updateModal.introPrefix}
+              <strong className="text-zinc-200">{t.updateModal.introBtn}</strong>
+              {t.updateModal.introSuffix}
             </p>
           )}
 
           {checking && (
             <div className="flex items-center gap-2.5 rounded border border-zinc-700 bg-[#27272a] px-4 py-3 text-xs text-zinc-200">
               <Loader2 className="w-4 h-4 text-orange-400 animate-spin shrink-0" />
-              Mengecek rilis terbaru di GitHub...
+              {t.updateModal.checking}
             </div>
           )}
 
@@ -196,12 +202,12 @@ export function UpdateModal({ onClose }: UpdateModalProps) {
                 <div className="space-y-1 min-w-0">
                   <div className="font-semibold text-zinc-100">
                     {result.status === 'update_available'
-                      ? `Tersedia Versi Baru: v${result.latestVersion}`
+                      ? t.updateModal.newAvailable(result.latestVersion ?? '')
                       : result.status === 'up_to_date'
-                        ? 'Sudah Versi Terbaru'
+                        ? t.updateModal.upToDate
                         : result.status === 'private_auth_required'
-                          ? 'Akses GitHub Releases Terbatas'
-                          : 'Gagal Mengecek Update'}
+                          ? t.updateModal.restricted
+                          : t.updateModal.failed}
                   </div>
                   <p className="text-zinc-300 leading-relaxed">{result.message}</p>
                   {(publishedLabel || result.runNumber || result.commitSha) && (
@@ -210,7 +216,7 @@ export function UpdateModal({ onClose }: UpdateModalProps) {
                       {result.runNumber && result.commitSha ? ' · ' : ''}
                       {result.commitSha ? result.commitSha : ''}
                       {(result.runNumber || result.commitSha) && publishedLabel ? ' · ' : ''}
-                      {publishedLabel ? `Dirilis: ${publishedLabel}` : ''}
+                      {publishedLabel ? `${t.updateModal.releasedLabel}: ${publishedLabel}` : ''}
                       {result.usedGhAuth ? ' · via gh auth' : ''}
                     </p>
                   )}
@@ -226,20 +232,25 @@ export function UpdateModal({ onClose }: UpdateModalProps) {
               {result.status === 'private_auth_required' && inDesktopApp && (
                 <div className="rounded bg-[#121215] border border-zinc-800 p-3 text-[11px] text-zinc-400 space-y-1">
                   <div className="font-semibold text-zinc-200">
-                    Tips supaya update 1-klik jalan otomatis:
+                    {t.updateModal.tipsTitle}
                   </div>
                   <div>
-                    1. Jalankan <code className="font-mono text-orange-300">gh auth login</code> sekali di PowerShell/Terminal Windows, <strong className="text-zinc-300">atau</strong>
+                    {t.updateModal.tip1Prefix}
+                    <code className="font-mono text-orange-300">gh auth login</code>
+                    {t.updateModal.tip1Suffix}
                   </div>
                   <div>
-                    2. Ubah visibility repo GitHub ke <strong className="text-zinc-300">Public</strong> agar siapa pun yang memakai `.exe` langsung bisa download tanpa login.
+                    {t.updateModal.tip2Prefix}
+                    <strong className="text-zinc-300">{t.updateModal.tip2Bold}</strong>
+                    {t.updateModal.tip2Suffix}
                   </div>
                 </div>
               )}
 
               {result.status === 'update_available' && result.assetName && (
                 <div className="text-[11px] font-mono text-zinc-400 truncate">
-                  File installer: <span className="text-zinc-200">{result.assetName}</span>
+                  {t.updateModal.installerFile}{' '}
+                  <span className="text-zinc-200">{result.assetName}</span>
                 </div>
               )}
             </div>
@@ -264,7 +275,7 @@ export function UpdateModal({ onClose }: UpdateModalProps) {
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded border border-zinc-700 text-zinc-200 hover:border-zinc-500 transition-colors cursor-pointer"
             >
               <ExternalLink className="w-3.5 h-3.5" />
-              Buka GitHub Releases
+              {t.updateModal.openReleasesBtn}
             </button>
 
             {result?.status === 'update_available' && inDesktopApp && (
@@ -279,7 +290,7 @@ export function UpdateModal({ onClose }: UpdateModalProps) {
                 ) : (
                   <Download className="w-3.5 h-3.5" />
                 )}
-                {installing ? 'Mengunduh...' : 'Download & Install'}
+                {installing ? t.updateModal.downloading : t.updateModal.downloadInstallBtn}
               </button>
             )}
 
@@ -290,7 +301,11 @@ export function UpdateModal({ onClose }: UpdateModalProps) {
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded bg-orange-500 text-[#18181b] hover:bg-orange-400 disabled:opacity-60 transition-colors cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
-              {checking ? 'Mengecek...' : result ? 'Cek Ulang' : 'Cek Update Sekarang'}
+              {checking
+                ? t.updateModal.checkingBtn
+                : result
+                  ? t.updateModal.recheckBtn
+                  : t.updateModal.checkNowBtn}
             </button>
           </div>
         </div>

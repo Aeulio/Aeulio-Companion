@@ -1,6 +1,7 @@
 import { RotateCcw } from 'lucide-react';
 import { getGoalTargetBands } from '../data/presets';
 import { AlignmentTune, VehicleSetup } from '../types/tuning';
+import { useI18n } from '../i18n/I18nContext';
 import { SliderControl } from './SliderControl';
 
 interface AlignmentTabProps {
@@ -18,41 +19,45 @@ export function AlignmentTab({
   onChange,
   onReset,
 }: AlignmentTabProps) {
+  const { lang } = useI18n();
+  const en = lang === 'en';
   const bands = getGoalTargetBands(setup.goal, setup.drivetrain);
   const fToeDeg = Math.max(-18, Math.min(18, values.toeAdjustFront * 12));
   const rToeDeg = Math.max(-18, Math.min(18, values.toeAdjustRear * 12));
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-700">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-800">
         <div>
-          <h2 className="font-display text-xl font-bold text-zinc-100">
-            Wheel Alignment & Rem
+          <h2 className="font-display text-xl font-bold text-zinc-50">
+            {en ? 'Wheel Alignment & Brakes' : 'Wheel Alignment & Rem'}
           </h2>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Visualisasi skematis langsung berubah mengikuti sudut camber dan toe roda depan/belakang.
+            {en
+              ? 'Live schematic updates immediately as you adjust front and rear camber or toe.'
+              : 'Visualisasi skematis langsung berubah mengikuti sudut camber dan toe roda depan/belakang.'}
           </p>
         </div>
         <button
           type="button"
           onClick={onReset}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-600 text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-700 bg-[#1a1a20] text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
-          Reset Alignment & Rem
+          {en ? 'Reset Alignment' : 'Reset Alignment & Rem'}
         </button>
       </div>
 
       {/* Live schematic SVG */}
-      <div className="grid md:grid-cols-2 gap-4 bg-[#121215] border border-zinc-700 rounded-md p-4">
+      <div className="cockpit-well grid md:grid-cols-2 gap-4 p-4">
         <div className="flex flex-col items-center">
           <span className="text-xs text-zinc-400 mb-2">
-            Tampak Atas — Toe Angle (Depan ↑)
+            {en ? 'Top View — Toe Angle (Front ↑)' : 'Tampak Atas — Toe Angle (Depan ↑)'}
           </span>
           <svg
             viewBox="0 0 260 150"
             className="w-full max-w-[260px] h-[130px]"
-            aria-label="Diagram sudut toe roda tampak atas"
+            aria-label={en ? 'Top-down wheel toe angle diagram' : 'Diagram sudut toe roda tampak atas'}
           >
             <rect
               x="76"
@@ -92,12 +97,12 @@ export function AlignmentTab({
 
         <div className="flex flex-col items-center">
           <span className="text-xs text-zinc-400 mb-2">
-            Tampak Depan — Camber Angle (diperbesar agar jelas)
+            {en ? 'Front View — Camber Angle (exaggerated)' : 'Tampak Depan — Camber Angle (diperbesar agar jelas)'}
           </span>
           <svg
             viewBox="0 0 260 150"
             className="w-full max-w-[260px] h-[130px]"
-            aria-label="Diagram sudut camber roda tampak depan"
+            aria-label={en ? 'Front-view wheel camber angle diagram' : 'Diagram sudut camber roda tampak depan'}
           >
             <line x1="20" y1="122" x2="240" y2="122" stroke="#52525b" strokeWidth="2" />
             {/* Front axle camber visual */}
@@ -109,22 +114,22 @@ export function AlignmentTab({
             </g>
             <line x1="82" y1="88" x2="178" y2="88" stroke="#3f3f46" strokeWidth="3" />
             <text x="130" y="34" textAnchor="middle" fill="#f4f4f5" fontSize="11" fontFamily="JetBrains Mono">
-              Depan {values.camberFront.toFixed(2)}% · Belakang {values.camberRear.toFixed(2)}%
+              {en ? 'Front' : 'Depan'} {values.camberFront.toFixed(2)}% · {en ? 'Rear' : 'Belakang'} {values.camberRear.toFixed(2)}%
             </text>
             <text x="130" y="140" textAnchor="middle" fill="#a1a1aa" fontSize="10" fontFamily="JetBrains Mono">
-              Caster Depan {values.upperCasterFront.toFixed(2)}%
+              {en ? 'Front Caster' : 'Caster Depan'} {values.upperCasterFront.toFixed(2)}%
             </text>
           </svg>
         </div>
       </div>
 
       <div className="grid xl:grid-cols-2 gap-6">
-        <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5">
-          <h3 className="font-display font-semibold text-base text-zinc-100 pb-2 border-b border-zinc-700 mb-2">
-            Poros Depan (Front Alignment)
+        <section className="cockpit-card p-5">
+          <h3 className="font-display font-semibold text-base text-zinc-50 pb-2 border-b border-zinc-800 mb-2">
+            {en ? 'Front Alignment' : 'Poros Depan (Front Alignment)'}
           </h3>
           <SliderControl
-            label="Camber Adjust Depan"
+            label={en ? 'Front Camber Adjust' : 'Camber Adjust Depan'}
             value={values.camberFront}
             min={bands.camberFront.min}
             max={bands.camberFront.max}
@@ -137,7 +142,7 @@ export function AlignmentTab({
             onChange={(v) => onChange({ camberFront: v })}
           />
           <SliderControl
-            label="Upper Camber Depan"
+            label={en ? 'Front Upper Camber' : 'Upper Camber Depan'}
             value={values.upperCamberFront}
             min={-5}
             max={5}
@@ -148,7 +153,7 @@ export function AlignmentTab({
             onChange={(v) => onChange({ upperCamberFront: v })}
           />
           <SliderControl
-            label="Upper Caster Depan"
+            label={en ? 'Front Upper Caster' : 'Upper Caster Depan'}
             value={values.upperCasterFront}
             min={bands.casterFront.min}
             max={bands.casterFront.max}
@@ -161,7 +166,7 @@ export function AlignmentTab({
             onChange={(v) => onChange({ upperCasterFront: v })}
           />
           <SliderControl
-            label="Toe Trim Depan"
+            label={en ? 'Front Toe Trim' : 'Toe Trim Depan'}
             value={values.toeTrimFront}
             min={-2}
             max={2}
@@ -172,7 +177,7 @@ export function AlignmentTab({
             onChange={(v) => onChange({ toeTrimFront: v })}
           />
           <SliderControl
-            label="Toe Adjust Depan"
+            label={en ? 'Front Toe Adjust' : 'Toe Adjust Depan'}
             value={values.toeAdjustFront}
             min={bands.toeAdjustFront.min}
             max={bands.toeAdjustFront.max}
@@ -186,12 +191,12 @@ export function AlignmentTab({
           />
         </section>
 
-        <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5">
-          <h3 className="font-display font-semibold text-base text-zinc-100 pb-2 border-b border-zinc-700 mb-2">
-            Poros Belakang (Rear Alignment)
+        <section className="cockpit-card p-5">
+          <h3 className="font-display font-semibold text-base text-zinc-50 pb-2 border-b border-zinc-800 mb-2">
+            {en ? 'Rear Alignment' : 'Poros Belakang (Rear Alignment)'}
           </h3>
           <SliderControl
-            label="Camber Adjust Belakang"
+            label={en ? 'Rear Camber Adjust' : 'Camber Adjust Belakang'}
             value={values.camberRear}
             min={bands.camberRear.min}
             max={bands.camberRear.max}
@@ -204,7 +209,7 @@ export function AlignmentTab({
             onChange={(v) => onChange({ camberRear: v })}
           />
           <SliderControl
-            label="Upper Camber Belakang"
+            label={en ? 'Rear Upper Camber' : 'Upper Camber Belakang'}
             value={values.upperCamberRear}
             min={-5}
             max={5}
@@ -215,7 +220,7 @@ export function AlignmentTab({
             onChange={(v) => onChange({ upperCamberRear: v })}
           />
           <SliderControl
-            label="Toe Trim Belakang"
+            label={en ? 'Rear Toe Trim' : 'Toe Trim Belakang'}
             value={values.toeTrimRear}
             min={-2}
             max={2}
@@ -226,7 +231,7 @@ export function AlignmentTab({
             onChange={(v) => onChange({ toeTrimRear: v })}
           />
           <SliderControl
-            label="Toe Adjust Belakang"
+            label={en ? 'Rear Toe Adjust' : 'Toe Adjust Belakang'}
             value={values.toeAdjustRear}
             min={bands.toeAdjustRear.min}
             max={bands.toeAdjustRear.max}
@@ -243,9 +248,9 @@ export function AlignmentTab({
 
       {/* Brakes & Chassis section matching BeamNG Tuning menu */}
       <div className="grid xl:grid-cols-2 gap-6">
-        <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5">
-          <h3 className="font-display font-semibold text-base text-zinc-100 pb-2 border-b border-zinc-700 mb-2">
-            Brakes (Rem)
+        <section className="cockpit-card p-5">
+          <h3 className="font-display font-semibold text-base text-zinc-50 pb-2 border-b border-zinc-800 mb-2">
+            {en ? 'Brakes' : 'Brakes (Rem)'}
           </h3>
           <SliderControl
             label="Front/Rear Bias"
@@ -257,7 +262,7 @@ export function AlignmentTab({
             defaultValue={defaults.brakeBiasFrontPct}
             idealMin={bands.brakeBiasFrontPct.idealMin}
             idealMax={bands.brakeBiasFrontPct.idealMax}
-            hint="Porsi gaya rem ke depan (70% = 70 depan / 30 belakang)."
+            hint={en ? 'Brake balance sent forward (70% = 70 front / 30 rear).' : 'Porsi gaya rem ke depan (70% = 70 depan / 30 belakang).'}
             onChange={(v) => onChange({ brakeBiasFrontPct: v })}
           />
           <SliderControl
@@ -270,14 +275,14 @@ export function AlignmentTab({
             defaultValue={defaults.brakeForcePct}
             idealMin={bands.brakeForcePct.idealMin}
             idealMax={bands.brakeForcePct.idealMax}
-            hint="Di atas 118% rawan lock-up kalau tanpa ABS."
+            hint={en ? 'Above 118% locks up easily without ABS.' : 'Di atas 118% rawan lock-up kalau tanpa ABS.'}
             onChange={(v) => onChange({ brakeForcePct: v })}
           />
         </section>
 
-        <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5">
-          <h3 className="font-display font-semibold text-base text-zinc-100 pb-2 border-b border-zinc-700 mb-2">
-            Chassis (Force Feedback)
+        <section className="cockpit-card p-5">
+          <h3 className="font-display font-semibold text-base text-zinc-50 pb-2 border-b border-zinc-800 mb-2">
+            {en ? 'Chassis (Force Feedback)' : 'Chassis (Force Feedback)'}
           </h3>
           <SliderControl
             label="Setup-Specific Force Feedback Multiplier"
@@ -287,7 +292,7 @@ export function AlignmentTab({
             step={5}
             unit="%"
             defaultValue={defaults.ffbMultiplierPct}
-            hint="Atur berat umpan balik setir khusus konfigurasi mobil ini (default 100%)."
+            hint={en ? 'Steering force multiplier just for this setup (default 100%).' : 'Atur berat umpan balik setir khusus konfigurasi mobil ini (default 100%).'}
             onChange={(v) => onChange({ ffbMultiplierPct: v })}
           />
         </section>

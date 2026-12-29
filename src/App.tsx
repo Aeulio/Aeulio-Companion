@@ -2,31 +2,30 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Cog,
   Compass,
-  FileJson,
   Flag,
   Flame,
   Gauge,
-  LayoutGrid,
+  Menu,
   Radio,
-  RefreshCw,
   RotateCcw,
   Settings2,
   SlidersHorizontal,
   Stethoscope,
 } from 'lucide-react';
 import { AlignmentTab } from './components/AlignmentTab';
+import { AppSidebar } from './components/AppSidebar';
 import { BuildLabTab } from './components/BuildLabTab';
 import { EngineTab } from './components/EngineTab';
 import { GarageDashboard } from './components/GarageDashboard';
 import { MechanicPanel } from './components/MechanicPanel';
 import { OnboardingWizard } from './components/OnboardingWizard';
-import { PcImportModal } from './components/PcImportModal';
-import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/PWAInstallButton';
+import { SettingsPage, SettingsSectionFocus } from './components/SettingsPage';
 import { SuspensionTab } from './components/SuspensionTab';
 import { TelemetryTab } from './components/TelemetryTab';
 import { TransmissionTab } from './components/TransmissionTab';
 import { TroubleshooterTab } from './components/TroubleshooterTab';
-import { UpdateModal } from './components/UpdateModal';
+import { useI18n } from './i18n/I18nContext';
 import {
   ASPIRATION_OPTIONS,
   GOAL_OPTIONS,
@@ -43,10 +42,10 @@ import {
   TuningState,
   VehicleSetup,
 } from './types/tuning';
-import { APP_VERSION } from './utils/appUpdate';
 import { createDefaultDragLab } from './utils/dragBenchmark';
 import { getGoalLabTabLabel } from './utils/goalBenchmark';
 import { evaluateMechanicAdvice } from './utils/mechanicEngine';
+import { BEAMNG_LUA_TELEMETRY_SCRIPT } from './data/telemetryScripts';
 import {
   GarageStoreState,
   SavedProject,
@@ -58,9 +57,10 @@ import {
   sortProjectsByUpdated,
   upsertProject,
 } from './utils/projectStore';
+import { installBeamngLuaExtension, isTauriRuntime } from './utils/tauriBridge';
 import { applyTuningPatch } from './utils/tuningMerge';
 
-type AppView = 'garage' | 'workspace' | 'wizard';
+type AppView = 'garage' | 'workspace' | 'wizard' | 'settings';
 type WizardMode = 'create' | 'edit';
 
 const DEFAULT_SETUP: VehicleSetup = {
@@ -139,6 +139,7 @@ function getBootState(): {
 }
 
 export default function App() {
+  const { lang, t } = useI18n();
   const boot = useMemo(() => getBootState(), []);
   const [garage, setGarage] = useState<GarageStoreState>(boot.initialGarage);
   const [view, setView] = useState<AppView>(boot.initialView);
@@ -160,22 +161,31 @@ export default function App() {
     boot.initialActive ? getInitialTab(boot.initialActive.setup) : 'drag_lab'
   );
 
-  const [showImportModal, setShowImportModal] = useState(false);
-  const [showUpdateModal, setShowUpdateModal] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [settingsFocus, setSettingsFocus] = useState<SettingsSectionFocus | undefined>(undefined);
+  const [settingsReturnView, setSettingsReturnView] = useState<'garage' | 'workspace'>('garage');
   const [toast, setToast] = useState<string | null>(null);
   const [autoTuneEnabled, setAutoTuneEnabled] = useState(true);
   const [autoTuneLogs, setAutoTuneLogs] = useState<AutoTuneEvent[]>([]);
 
   const defaults = useMemo(() => createDefaultPreset(setup), [setup]);
   const adviceList = useMemo(
-    () => evaluateMechanicAdvice(setup, tune),
-    [setup, tune]
+    () => evaluateMechanicAdvice(setup, tune, lang),
+    [setup, tune, lang]
   );
 
   // Simpan daftar proyek garasi setiap berubah
   useEffect(() => {
     saveGarageState(garage);
   }, [garage]);
+
+  // Desktop Windows (.exe): auto-sync rls_telemetry_sender.lua into BeamNG user folder on startup
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    void installBeamngLuaExtension(BEAMNG_LUA_TELEMETRY_SCRIPT, lang);
+    // Run once on startup
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Sinkron otomatis setiap perubahan di workspace ke proyek aktif
   useEffect(() => {
@@ -251,7 +261,7 @@ export default function App() {
       projects: upsertProject(prev.projects, created),
     }));
     openProjectInWorkspace(created);
-    showToast(`Proyek baru "${templateSetup.carName}" dibuat.`);
+    showToast(t.toasts.projectCreated(templateSetup.carName));
   };
 
   const handleDuplicateProject = (projectId: string) => {
@@ -261,7 +271,7 @@ export default function App() {
       ...prev,
       projects: sortProjectsByUpdated(res.projects),
     }));
-    showToast(`Proyek diduplikasi: ${res.created.setup.carName}`);
+    showToast(t.toasts.projectDuplicated(res.created.setup.carName));
   };
 
   const handleDeleteProject = (projectId: string) => {
@@ -278,7 +288,7 @@ export default function App() {
     if (activeProjectId === projectId) {
       setActiveProjectId(nextActive);
     }
-    showToast('Proyek dihapus dari garasi.');
+    showToast(t.toasts.projectDeleted);
   };
 
   const handleCompleteWizard = (
@@ -327,17 +337,15 @@ export default function App() {
     }
 
     if (pcImport?.success) {
-      showToast(
-        `File ${pcImport.fileName} berhasil dimuat (${pcImport.matchedFields.length} parameter).`
-      );
+      showToast(t.toasts.pcLoaded(pcImport.fileName, pcImport.matchedFields.length));
     } else {
-      showToast(`Preset default ${nextSetup.carName} siap disetel.`);
+      showToast(t.toasts.presetReady(nextSetup.carName));
     }
   };
 
   const handleApplyPatch = (patch: PartialTuningPatch, label: string) => {
     setTune((prev) => applyTuningPatch(prev, patch));
-    showToast(`Saran diterapkan: ${label}`);
+    showToast(t.toasts.applied(label));
   };
 
   const handleApplyAllAdvice = () => {
@@ -350,20 +358,20 @@ export default function App() {
       }
       return next;
     });
-    showToast('Semua saran Teman Mekanik sudah diterapkan!');
+    showToast(t.toasts.allApplied);
   };
 
   const handleResetAll = () => {
     setTune(createDefaultPreset(setup));
-    showToast('Semua angka dikembalikan ke nilai default preset.');
+    showToast(t.toasts.resetAll);
   };
 
   const handleQuickGoalChange = (nextGoal: BuildGoalType) => {
     if (nextGoal === setup.goal) return;
     const nextSetup: VehicleSetup = { ...setup, goal: nextGoal };
     setSetup(nextSetup);
-    const goalName = GOAL_OPTIONS.find((g) => g.id === nextGoal)?.label ?? nextGoal;
-    showToast(`Mode build: ${goalName} — saran & target langsung menyesuaikan.`);
+    const goalName = t.goal[nextGoal]?.label ?? nextGoal;
+    showToast(t.toasts.goalSwitched(goalName));
   };
 
   const handleAutoTuneEvent = (event: AutoTuneEvent) => {
@@ -379,12 +387,23 @@ export default function App() {
     setAutoTuneLogs((prev) =>
       prev.map((ev) => (ev.id === eventId ? { ...ev, undone: true } : ev))
     );
-    showToast(`Dibatalkan: ${target.title}`);
+    showToast(t.toasts.undone(target.title));
+  };
+
+  const openSettingsPage = (focus?: SettingsSectionFocus) => {
+    setSettingsFocus(focus);
+    if (view === 'garage' || view === 'workspace') {
+      setSettingsReturnView(view);
+    }
+    setView('settings');
   };
 
   const handlePcImportApply = (result: ParsedPcResult) => {
-    setShowImportModal(false);
-    if (view === 'garage') {
+    const canApplyToActive =
+      Boolean(activeProjectId) &&
+      (settingsReturnView === 'workspace' || view === 'workspace');
+
+    if (!canApplyToActive) {
       const nextSetup: VehicleSetup = {
         ...DEFAULT_SETUP,
         carName: result.modelName
@@ -403,9 +422,7 @@ export default function App() {
         projects: upsertProject(prev.projects, created),
       }));
       openProjectInWorkspace(created);
-      showToast(
-        `Proyek baru dibuat dari ${result.fileName} (${result.matchedFields.length} variabel).`
-      );
+      showToast(t.toasts.projectFromPc(result.fileName, result.matchedFields.length));
       return;
     }
 
@@ -417,10 +434,14 @@ export default function App() {
         dataSource: 'import_pc',
       }));
     }
-    showToast(
-      `Berhasil impor ${result.matchedFields.length} variabel dari ${result.fileName}.`
-    );
+    setView('workspace');
+    showToast(t.toasts.pcImported(result.fileName, result.matchedFields.length));
   };
+
+  const sortedProjects = useMemo(
+    () => sortProjectsByUpdated(garage.projects),
+    [garage.projects]
+  );
 
   const toastEl = toast ? (
     <div
@@ -434,15 +455,17 @@ export default function App() {
 
   const sharedOverlays = (
     <>
-      {showImportModal && (
-        <PcImportModal
-          onClose={() => setShowImportModal(false)}
-          onApply={handlePcImportApply}
-        />
-      )}
-      {showUpdateModal && (
-        <UpdateModal onClose={() => setShowUpdateModal(false)} />
-      )}
+      <AppSidebar
+        open={sidebarOpen}
+        currentView={view === 'wizard' ? 'garage' : view}
+        projects={sortedProjects}
+        activeProjectId={activeProjectId}
+        onClose={() => setSidebarOpen(false)}
+        onNavigateGarage={() => setView('garage')}
+        onNavigateSettings={() => openSettingsPage()}
+        onSelectProject={handleResumeProject}
+        onNewProject={handleStartNewWizard}
+      />
       {toastEl}
       <OfflineIndicator />
     </>
@@ -455,10 +478,30 @@ export default function App() {
         <OnboardingWizard
           initialSetup={isEdit ? setup : { ...DEFAULT_SETUP, carName: '' }}
           initialDragBaseline={isEdit ? dragLab.baseline : undefined}
-          cancelLabel={isEdit ? 'Kembali ke Proyek' : 'Kembali ke Garasi'}
-          finishLabel={isEdit ? 'Simpan Perubahan Setup' : 'Simpan & Buka Proyek'}
+          cancelLabel={isEdit ? t.backToProject : t.backToGarage}
+          finishLabel={isEdit ? t.wizard.saveChanges : t.wizard.saveOpen}
           onComplete={handleCompleteWizard}
           onCancel={() => setView(isEdit ? 'workspace' : 'garage')}
+        />
+        {sharedOverlays}
+      </>
+    );
+  }
+
+  if (view === 'settings') {
+    const hasActiveInContext =
+      Boolean(activeProjectId) && settingsReturnView === 'workspace';
+    return (
+      <>
+        <SettingsPage
+          hasActiveProject={hasActiveInContext}
+          activeCarName={hasActiveInContext ? setup.carName : undefined}
+          initialFocus={settingsFocus}
+          onOpenSidebar={() => setSidebarOpen(true)}
+          onBack={() =>
+            setView(hasActiveInContext ? 'workspace' : 'garage')
+          }
+          onApplyPcImport={handlePcImportApply}
         />
         {sharedOverlays}
       </>
@@ -469,15 +512,15 @@ export default function App() {
     return (
       <>
         <GarageDashboard
-          projects={sortProjectsByUpdated(garage.projects)}
+          projects={sortedProjects}
           activeProjectId={garage.activeProjectId}
           onResumeProject={handleResumeProject}
           onStartNewWizard={handleStartNewWizard}
           onQuickStartTemplate={handleQuickStartTemplate}
           onDuplicateProject={handleDuplicateProject}
           onDeleteProject={handleDeleteProject}
-          onOpenImport={() => setShowImportModal(true)}
-          onOpenUpdate={() => setShowUpdateModal(true)}
+          onOpenSidebar={() => setSidebarOpen(true)}
+          onOpenSettings={openSettingsPage}
         />
         {sharedOverlays}
       </>
@@ -485,84 +528,61 @@ export default function App() {
   }
 
   const aspShort =
-    ASPIRATION_OPTIONS.find((a) => a.id === setup.aspiration)?.short ?? setup.aspiration;
+    t.aspiration[setup.aspiration]?.short ??
+    ASPIRATION_OPTIONS.find((a) => a.id === setup.aspiration)?.short ??
+    setup.aspiration;
   const goalShort =
-    GOAL_OPTIONS.find((g) => g.id === setup.goal)?.short ?? setup.goal;
+    t.goal[setup.goal]?.short ??
+    GOAL_OPTIONS.find((g) => g.id === setup.goal)?.short ??
+    setup.goal;
 
   return (
-    <div className="min-h-screen bg-[#18181b] text-zinc-100 flex flex-col">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-30 bg-[#18181b]/95 backdrop-blur border-b border-zinc-800 px-3 sm:px-4 md:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
-        <div className="flex items-center gap-2 min-w-0">
+    <div className="min-h-screen pitwall-canvas text-zinc-100 flex flex-col">
+      {/* Minimalistic Workspace Top Bar */}
+      <header className="sticky top-0 z-30 bg-[#141418]/95 backdrop-blur-md border-b border-zinc-800/90 px-3 sm:px-4 md:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4 shadow-[0_1px_0_rgba(255,255,255,0.03)]">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
-            onClick={() => setView('garage')}
-            aria-label="Kembali ke Garasi"
-            title="Kembali ke Garasi / daftar proyek"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border border-zinc-700 text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={() => setSidebarOpen(true)}
+            aria-label={lang === 'en' ? 'Open Garage & Settings menu' : 'Buka menu Garasi & Setelan'}
+            title={lang === 'en' ? 'Garage & Settings' : 'Garasi & Setelan'}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border border-zinc-700/90 bg-[#1a1a20] text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <LayoutGrid className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Garasi</span>
+            <Menu className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{t.garage}</span>
           </button>
           <div className="w-7 h-7 rounded bg-orange-500 flex items-center justify-center text-[#18181b] shrink-0 hidden md:flex">
             <Gauge className="w-4 h-4" />
           </div>
-          <span className="font-display font-bold text-sm sm:text-base md:text-lg tracking-wide text-zinc-100 whitespace-nowrap truncate">
-            <span className="hidden lg:inline">BeamNG RLS Mechanic Companion</span>
-            <span className="lg:hidden">{setup.carName}</span>
+          <span className="font-display font-bold text-sm sm:text-base tracking-wide text-zinc-100 whitespace-nowrap truncate">
+            {setup.carName}
           </span>
-          <span className="hidden xl:inline-block font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-zinc-400 whitespace-nowrap">
-            v{APP_VERSION}
-          </span>
-        </div>
-
-        <div className="hidden xl:flex items-center gap-2 text-xs text-zinc-400 whitespace-nowrap">
-          <span className="text-zinc-200 font-medium">{setup.carName}</span>
-          <span aria-hidden="true">·</span>
-          <span>
-            {setup.aspiration === 'diesel'
-              ? setup.dieselHasTurbo === false
-                ? 'Diesel NA'
-                : 'Turbo Diesel'
-              : aspShort}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span className="font-mono">{setup.drivetrain.toUpperCase()}</span>
-          <span aria-hidden="true">·</span>
-          <span className="text-orange-400">{goalShort}</span>
+          <div className="hidden lg:flex items-center gap-2 text-xs text-zinc-400 whitespace-nowrap pl-1">
+            <span aria-hidden="true">·</span>
+            <span>
+              {setup.aspiration === 'diesel'
+                ? setup.dieselHasTurbo === false
+                  ? 'Diesel NA'
+                  : 'Turbo Diesel'
+                : aspShort}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono">{setup.drivetrain.toUpperCase()}</span>
+            <span aria-hidden="true">·</span>
+            <span className="text-orange-400">{goalShort}</span>
+          </div>
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <PWAInstallButton />
-          <button
-            type="button"
-            onClick={() => setShowUpdateModal(true)}
-            aria-label="Cek update dari GitHub"
-            title="Cek update dari GitHub"
-            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded border border-zinc-700 text-zinc-200 hover:border-emerald-500 hover:text-emerald-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Update</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowImportModal(true)}
-            aria-label="Import file .pc BeamNG"
-            title="Import file .pc BeamNG"
-            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded border border-zinc-700 text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <FileJson className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Import .pc</span>
-          </button>
           <button
             type="button"
             onClick={handleResetAll}
-            aria-label="Reset semua parameter ke default preset"
-            title="Reset semua parameter ke default preset"
+            aria-label={t.resetDefaultAria}
+            title={t.resetDefaultAria}
             className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded border border-zinc-700 text-zinc-200 hover:border-zinc-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Reset Default</span>
+            <span className="hidden md:inline">{t.resetDefault}</span>
           </button>
           <button
             type="button"
@@ -577,29 +597,28 @@ export default function App() {
         </div>
       </header>
 
-      {/* Mobile / compact active setup context strip */}
-      <div className="xl:hidden px-4 md:px-6 py-2 bg-[#121215] border-b border-zinc-800 flex items-center gap-2 text-xs text-zinc-400 overflow-x-auto whitespace-nowrap">
-        <span className="text-zinc-100 font-medium">{setup.carName}</span>
-        <span aria-hidden="true">·</span>
+      {/* Mobile active setup context strip */}
+      <div className="lg:hidden px-4 md:px-6 py-2 bg-[#121215] border-b border-zinc-800 flex items-center gap-2 text-xs text-zinc-400 overflow-x-auto whitespace-nowrap">
         <span>{aspShort}</span>
         <span aria-hidden="true">·</span>
         <span className="font-mono">{setup.drivetrain.toUpperCase()}</span>
         <span aria-hidden="true">·</span>
         <span className="text-orange-400">{goalShort}</span>
-        <span aria-hidden="true">·</span>
-        <span className="text-zinc-500">v{APP_VERSION}</span>
       </div>
 
       {/* Horizontal Tab Bar + 1-click Build Goal Switcher */}
       <nav
-        aria-label="Menu tuning"
-        className="bg-[#18181b] border-b border-zinc-800 px-4 md:px-6 overflow-x-auto"
+        aria-label={t.menuTuningAria}
+        className="bg-[#141418]/90 backdrop-blur border-b border-zinc-800/90 px-4 md:px-6 overflow-x-auto"
       >
         <div className="max-w-[1600px] mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-1">
-            {TABS.map(({ id, label, Icon }) => {
+          <div className="flex items-center gap-0.5">
+            {TABS.map(({ id, Icon }) => {
               const active = activeTab === id;
-              const displayLabel = id === 'drag_lab' ? getGoalLabTabLabel(setup.goal) : label;
+              const displayLabel =
+                id === 'drag_lab'
+                  ? (t.goalLabLabels[setup.goal] ?? getGoalLabTabLabel(setup.goal))
+                  : t.tabs[id];
               return (
                 <button
                   key={id}
@@ -607,10 +626,10 @@ export default function App() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setActiveTab(id)}
-                  className={`inline-flex items-center gap-2 px-3.5 py-3 text-xs md:text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`inline-flex items-center gap-2 px-3.5 py-3 text-xs md:text-sm font-medium border-b-2 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'border-orange-500 text-zinc-100'
-                      : 'border-transparent text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'
+                      ? 'border-orange-500 text-zinc-50 bg-orange-500/[0.08]'
+                      : 'border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/35 hover:border-zinc-700'
                   }`}
                 >
                   <Icon className={`w-4 h-4 ${active ? 'text-orange-400' : 'text-zinc-500'}`} />
@@ -622,18 +641,18 @@ export default function App() {
 
           <div className="flex items-center gap-2 shrink-0 py-1.5">
             <label htmlFor="quick-goal-select" className="text-[11px] text-zinc-400 whitespace-nowrap hidden md:inline">
-              Mode Build:
+              {t.buildMode}
             </label>
             <select
               id="quick-goal-select"
-              aria-label="Ganti mode build cepat"
+              aria-label={t.quickGoalAria}
               value={setup.goal}
               onChange={(e) => handleQuickGoalChange(e.target.value as BuildGoalType)}
               className="h-8 px-2.5 rounded bg-[#121215] border border-zinc-700 text-xs font-medium text-orange-300 focus:border-orange-500 outline-none cursor-pointer"
             >
               {GOAL_OPTIONS.map((g) => (
                 <option key={g.id} value={g.id}>
-                  {g.short}
+                  {t.goal[g.id]?.short ?? g.short}
                 </option>
               ))}
             </select>
@@ -662,7 +681,7 @@ export default function App() {
                     ...prev,
                     suspension: { ...defaults.suspension },
                   }));
-                  showToast('Suspensi & Ban direset ke nilai default.');
+                  showToast(t.toasts.suspReset);
                 }}
               />
             )}
@@ -683,7 +702,7 @@ export default function App() {
                     ...prev,
                     alignment: { ...defaults.alignment },
                   }));
-                  showToast('Alignment & Rem direset ke nilai default.');
+                  showToast(t.toasts.alignReset);
                 }}
               />
             )}
@@ -706,7 +725,7 @@ export default function App() {
                       boostByRpm: [...defaults.engine.boostByRpm],
                     },
                   }));
-                  showToast('Mesin & RLS direset ke nilai default.');
+                  showToast(t.toasts.engineReset);
                 }}
               />
             )}
@@ -734,7 +753,7 @@ export default function App() {
                     },
                     differentials: { ...defaults.differentials },
                   }));
-                  showToast('Transmisi, rasio gigi, & differential direset ke nilai default.');
+                  showToast(t.toasts.transReset);
                 }}
               />
             )}
@@ -764,6 +783,7 @@ export default function App() {
                 autoTuneEnabled={autoTuneEnabled}
                 onToggleAutoTune={setAutoTuneEnabled}
                 onAutoTuneEvent={handleAutoTuneEvent}
+                onOpenSettings={openSettingsPage}
               />
             )}
           </div>

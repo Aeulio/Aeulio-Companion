@@ -21,6 +21,8 @@ export interface FeedbackRecommendation {
   createdAt: number;
 }
 
+type FeedbackLang = 'en' | 'id';
+
 export const QUICK_FEEDBACK_PROMPTS = [
   'Mobil terlalu limbung, mau lebih satset pas belok',
   'Ban gampang selip pas launch / start',
@@ -28,7 +30,42 @@ export const QUICK_FEEDBACK_PROMPTS = [
   'Turbo lag parah, mau lebih responsif',
 ];
 
-export function getQuickFeedbackPrompts(goal: VehicleSetup['goal']): string[] {
+export function getQuickFeedbackPrompts(goal: VehicleSetup['goal'], lang: FeedbackLang = 'id'): string[] {
+  if (lang === 'en') {
+    switch (goal) {
+      case 'track':
+        return [
+          'Too much body roll in corners',
+          'Brakes lock up on late braking',
+          'Rear steps out on corner exit',
+        ];
+      case 'rally':
+        return [
+          'Suspension feels harsh and bouncy',
+          'Too low, bottoms out on rocks',
+          'Rear feels loose on gravel',
+        ];
+      case 'drift':
+        return [
+          'Hard to kick the rear out',
+          'Turbo lag feels slow',
+          'Front lacks bite on transitions',
+        ];
+      case 'daily_cargo':
+        return [
+          'Struggles uphill with cargo',
+          'Rear sags and sways when loaded',
+          'RPM too high cruising on highway',
+        ];
+      case 'drag':
+      default:
+        return [
+          'Wheelspin on launch',
+          'Turbo lag feels slow',
+          'Too much body roll in corners',
+        ];
+    }
+  }
   switch (goal) {
     case 'track':
       return [
@@ -64,8 +101,8 @@ export function getQuickFeedbackPrompts(goal: VehicleSetup['goal']): string[] {
   }
 }
 
-function fmt(val: number, decimals = 0): string {
-  return val.toLocaleString('id-ID', {
+function fmt(val: number, decimals = 0, lang: FeedbackLang = 'id'): string {
+  return val.toLocaleString(lang === 'en' ? 'en-US' : 'id-ID', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });
@@ -80,15 +117,15 @@ function roundTo(val: number, step: number): number {
 }
 
 /**
- * Mesin analisa keluhan bebas berbahasa Indonesia (100% offline, tanpa API/internet).
- * Mendeteksi multi-keluhan sekaligus (mis. "limbung + mau lebih satset pas belok")
- * dan menghitung saran angka konkret langsung dari nilai slider saat ini.
+ * Offline handling-feedback parser supporting both English and Bahasa Indonesia queries.
  */
 export function analyzeUserFeedback(
   rawQuery: string,
   setup: VehicleSetup,
-  tune: TuningState
+  tune: TuningState,
+  lang: FeedbackLang = 'id'
 ): FeedbackRecommendation {
+  const en = lang === 'en';
   const query = rawQuery.trim();
   const q = query.toLowerCase();
   const { suspension: sus, alignment: aln, engine: eng, transmission: tr } = tune;
@@ -119,8 +156,8 @@ export function analyzeUserFeedback(
     nextSus[key] = val;
     changes.push({
       label,
-      fromText: `${fmt(sus[key], decimals)} ${unit}`,
-      toText: `${fmt(val, decimals)} ${unit}`,
+      fromText: `${fmt(sus[key], decimals, lang)} ${unit}`,
+      toText: `${fmt(val, decimals, lang)} ${unit}`,
     });
   };
 
@@ -136,8 +173,8 @@ export function analyzeUserFeedback(
     nextAln[key] = val;
     changes.push({
       label,
-      fromText: `${fmt(aln[key], decimals)}${unit}`,
-      toText: `${fmt(val, decimals)}${unit}`,
+      fromText: `${fmt(aln[key], decimals, lang)}${unit}`,
+      toText: `${fmt(val, decimals, lang)}${unit}`,
     });
   };
 
@@ -153,180 +190,222 @@ export function analyzeUserFeedback(
     nextEng[key] = val;
     changes.push({
       label,
-      fromText: `${fmt(eng[key], decimals)}${unit}`,
-      toText: `${fmt(val, decimals)}${unit}`,
+      fromText: `${fmt(eng[key], decimals, lang)}${unit}`,
+      toText: `${fmt(val, decimals, lang)}${unit}`,
     });
   };
 
-  // 1. LIMBUNG / BODY ROLL (menyesuaikan mode Hauling vs Track/Umum)
-  if (/limbung|goyang|miring|ayun|ngelo?yor|body\s*roll|empuk|lemas|ambles/.test(q)) {
-    matchedTopics.push(setup.goal === 'daily_cargo' ? 'Topangan Kargo Anti-Limbung' : 'Anti-Limbung');
+  // 1. BODY ROLL / LIMBUNG / SAGS
+  if (/limbung|goyang|miring|ayun|ngelo?yor|body\s*roll|empuk|lemas|ambles|sway|sag|roll/.test(q)) {
+    matchedTopics.push(
+      en
+        ? setup.goal === 'daily_cargo'
+          ? 'Cargo Anti-Roll'
+          : 'Anti-Roll'
+        : setup.goal === 'daily_cargo'
+          ? 'Topangan Kargo Anti-Limbung'
+          : 'Anti-Limbung'
+    );
     const sf = clamp(roundTo(sus.springFront * (setup.goal === 'daily_cargo' ? 1.12 : 1.18), 1000), 20000, 160000);
     const sr = clamp(roundTo(sus.springRear * (setup.goal === 'daily_cargo' ? 1.24 : 1.18), 1000), 20000, 180000);
     const bf = clamp(roundTo(sus.bumpFront * 1.16, 100), 2000, 16000);
     const rf = clamp(roundTo(sus.reboundFront * 1.18, 100), 3000, 22000);
-    setSus('springFront', sf, 'Spring Depan', 'N/m');
-    setSus('springRear', sr, 'Spring Belakang', 'N/m');
-    setSus('bumpFront', bf, 'Bump Depan', 'N/m/s');
-    setSus('reboundFront', rf, 'Rebound Depan', 'N/m/s');
+    setSus('springFront', sf, en ? 'Front Springs' : 'Spring Depan', 'N/m');
+    setSus('springRear', sr, en ? 'Rear Springs' : 'Spring Belakang', 'N/m');
+    setSus('bumpFront', bf, en ? 'Front Bump' : 'Bump Depan', 'N/m/s');
+    setSus('reboundFront', rf, en ? 'Front Rebound' : 'Rebound Depan', 'N/m/s');
     if (setup.goal === 'daily_cargo') {
       const hr = Number(clamp(sus.heightRear + 0.02, -0.05, 0.16).toFixed(3));
-      setSus('heightRear', hr, 'Tinggi Belakang', 'm', 3);
+      setSus('heightRear', hr, en ? 'Rear Height' : 'Tinggi Belakang', 'm', 3);
       replyParts.push(
-        `Buat hauling kargo biar nggak ambles & goyang, kita kencengin spring belakang +24%, naikin sedikit tinggi belakang biar nggak nungging bawa beban, dan tambah redaman depan supaya bodi stabil.`
+        en
+          ? 'Stiffened the rear springs (+24%), raised rear height to fight sag under load, and added front damping to calm body sway.'
+          : 'Spring belakang dikencangkan +24%, tinggi belakang dinaikkan sedikit supaya tidak ambles bawa beban, dan redaman depan ditambah agar bodi stabil.'
       );
     } else if (setup.goal === 'rally') {
       replyParts.push(
-        `Untuk rally, kita kencengin spring & redaman secukupnya supaya nggak gampang limbung tapi tetap mempertahankan ground clearance aman buat tanah/batu.`
+        en
+          ? 'Firmly bumped springs and damping to trim roll while keeping enough ground clearance for rough surfaces.'
+          : 'Spring dan redaman dinaikkan secukupnya untuk mengurangi limbung sambil menjaga ground clearance aman.'
       );
     } else {
       const hf = Number(clamp(sus.heightFront - 0.015, -0.08, 0.14).toFixed(3));
-      setSus('heightFront', hf, 'Tinggi Depan', 'm', 3);
+      setSus('heightFront', hf, en ? 'Front Height' : 'Tinggi Depan', 'm', 3);
       replyParts.push(
-        `Biar nggak limbung & gampang miring, kita kencengin spring depan-belakang ~18%, naikin redaman bump/rebound biar ayunan langsung berhenti, dan turunin sedikit tinggi depan biar center of gravity lebih rendah.`
+        en
+          ? 'Stiffened springs ~18%, raised front bump and rebound to settle weight transfer, and lowered front height slightly.'
+          : 'Spring depan-belakang dikencangkan ~18%, redaman bump/rebound dinaikkan, dan tinggi depan diturunkan sedikit.'
       );
     }
   }
 
-  // 2. SATSET BELOK / RESPONSIF / UNDERSTEER (bukan keluhan 'keluar tikungan' yang fokus traksi)
+  // 2. TURN-IN / UNDERSTEER
   const isTurnInComplaint =
-    /sat\s*set|satset|belok|turn\s*in|understeer|nyelonong|lincah|agresif|responsif\s*setir/.test(q) ||
-    (/(nikung|tikung)/.test(q) && !/keluar\s*tikung/.test(q));
+    /sat\s*set|satset|belok|turn\s*in|understeer|nyelonong|lincah|agresif|responsif\s*setir|push(es)?\s*wide|sharper/.test(q) ||
+    (/(nikung|tikung|corner)/.test(q) && !/keluar\s*tikung|exit|rear|pantat/.test(q));
   if (isTurnInComplaint) {
-    matchedTopics.push('Belok Satset');
+    matchedTopics.push(en ? 'Sharper Turn-In' : 'Belok Satset');
     const cf = Number(clamp(Math.min(aln.camberFront - 0.8, -1.6), -4.5, 0).toFixed(2));
     const tf = Number(clamp(aln.toeAdjustFront - 0.15, -0.8, 0.2).toFixed(2));
     const caster = Number(clamp(aln.upperCasterFront + 0.8, 0, 5.5).toFixed(2));
     const pf = Number(clamp(sus.tirePressureFront - 1.5, 16, 40).toFixed(1));
-    setAln('camberFront', cf, 'Camber Depan', '%', 2);
-    setAln('toeAdjustFront', tf, 'Toe Depan (Sedikit Toe-Out)', '%', 2);
-    setAln('upperCasterFront', caster, 'Caster Depan', '%', 2);
-    setSus('tirePressureFront', pf, 'Tekanan Ban Depan', 'PSI', 1);
-    if (!matchedTopics.includes('Anti-Limbung')) suggestedTab = 'alignment';
+    setAln('camberFront', cf, en ? 'Front Camber' : 'Camber Depan', '%', 2);
+    setAln('toeAdjustFront', tf, en ? 'Front Toe (Toe-Out)' : 'Toe Depan (Sedikit Toe-Out)', '%', 2);
+    setAln('upperCasterFront', caster, en ? 'Front Caster' : 'Caster Depan', '%', 2);
+    setSus('tirePressureFront', pf, en ? 'Front Tire Pressure' : 'Tekanan Ban Depan', 'PSI', 1);
+    if (!matchedTopics.includes('Anti-Limbung') && !matchedTopics.includes('Anti-Roll')) {
+      suggestedTab = 'alignment';
+    }
     replyParts.push(
-      `Supaya hidung mobil lebih satset masuk tikungan, tambah camber negatif depan, kasih sedikit toe-out, tambah caster biar balik setir mantap, dan turunin sedikit PSI ban depan biar tapak karet lebih menggigit.`
+      en
+        ? 'Added front negative camber, slight toe-out, extra caster for steering feel, and dropped front tire pressure for more bite on entry.'
+        : 'Tambah camber negatif depan, sedikit toe-out, extra caster, dan turunkan sedikit PSI ban depan agar hidung lebih tajam masuk tikungan.'
     );
   }
 
-  // 3. TERLALU KERAS / MENTAL / STIFF
-  if (/keras|kaku|mental|loncat|mantul|sakit\s*pinggang|kasar|stiff/.test(q)) {
-    matchedTopics.push('Lebih Empuk');
+  // 3. HARSH / BOUNCY / STIFF
+  if (/keras|kaku|mental|loncat|mantul|sakit\s*pinggang|kasar|stiff|harsh|bounc/.test(q)) {
+    matchedTopics.push(en ? 'Softer Ride' : 'Lebih Empuk');
     const sf = clamp(roundTo(sus.springFront * 0.82, 1000), 18000, 140000);
     const sr = clamp(roundTo(sus.springRear * 0.82, 1000), 18000, 140000);
     const bf = clamp(roundTo(sus.bumpFront * 0.84, 100), 1800, 14000);
     const br = clamp(roundTo(sus.bumpRear * 0.84, 100), 1800, 14000);
-    setSus('springFront', sf, 'Spring Depan', 'N/m');
-    setSus('springRear', sr, 'Spring Belakang', 'N/m');
-    setSus('bumpFront', bf, 'Bump Depan', 'N/m/s');
-    setSus('bumpRear', br, 'Bump Belakang', 'N/m/s');
+    setSus('springFront', sf, en ? 'Front Springs' : 'Spring Depan', 'N/m');
+    setSus('springRear', sr, en ? 'Rear Springs' : 'Spring Belakang', 'N/m');
+    setSus('bumpFront', bf, en ? 'Front Bump' : 'Bump Depan', 'N/m/s');
+    setSus('bumpRear', br, en ? 'Rear Bump' : 'Bump Belakang', 'N/m/s');
     replyParts.push(
-      `Kalau rasanya terlalu keras & mental-mental di jalan nggak rata, kita empukin spring & bump damping sekitar 16–18% biar ban tetap nempel aspal/tanah tanpa loncat.`
+      en
+        ? 'Softened springs and bump damping by ~16–18% so the tires stay planted over rough patches instead of skipping.'
+        : 'Spring dan bump damping dilunakkan sekitar 16–18% supaya ban tetap menempel di jalan tidak rata.'
     );
   }
 
-  // 4. OVERSTEER / PANTAT NYAPU / NGEPOT
-  if (/oversteer|pantat\s*(nyapu|buang|liar|geser)|ngepot|melintir|ekor/.test(q)) {
-    matchedTopics.push('Stabilkan Belakang');
+  // 4. OVERSTEER / REAR SNAPS
+  if (/oversteer|pantat\s*(nyapu|buang|liar|geser)|ngepot|melintir|ekor|rear\s*(snaps?|steps?|loose|skips?)/.test(q)) {
+    matchedTopics.push(en ? 'Rear Stability' : 'Stabilkan Belakang');
     const sr = clamp(roundTo(sus.springRear * 0.88, 1000), 18000, 140000);
     const trRear = Number(clamp(Math.max(aln.toeAdjustRear + 0.15, 0.2), -0.5, 0.6).toFixed(2));
     const pr = Number(clamp(sus.tirePressureRear - 2, 15, 45).toFixed(1));
     const rbRear = clamp(roundTo(sus.reboundRear * 1.12, 100), 3000, 22000);
-    setSus('springRear', sr, 'Spring Belakang', 'N/m');
-    setSus('reboundRear', rbRear, 'Rebound Belakang', 'N/m/s');
-    setAln('toeAdjustRear', trRear, 'Toe Belakang (Toe-In)', '%', 2);
-    setSus('tirePressureRear', pr, 'Tekanan Ban Belakang', 'PSI', 1);
+    setSus('springRear', sr, en ? 'Rear Springs' : 'Spring Belakang', 'N/m');
+    setSus('reboundRear', rbRear, en ? 'Rear Rebound' : 'Rebound Belakang', 'N/m/s');
+    setAln('toeAdjustRear', trRear, en ? 'Rear Toe (Toe-In)' : 'Toe Belakang (Toe-In)', '%', 2);
+    setSus('tirePressureRear', pr, en ? 'Rear Tire Pressure' : 'Tekanan Ban Belakang', 'PSI', 1);
     replyParts.push(
-      `Biar pantat nggak gampang nyapu, kita kasih sedikit toe-in belakang (+0.20%), empukin spring belakang, dan turunin sedikit tekanan ban belakang biar grip belakang makin nempel.`
+      en
+        ? 'Softened rear springs, added rear toe-in (+0.20%), increased rear rebound, and lowered rear tire pressure to keep the tail settled.'
+        : 'Spring belakang dilunakkan, ditambah sedikit toe-in belakang (+0.20%), rebound belakang dinaikkan, dan tekanan ban belakang diturunkan.'
     );
   }
 
-  // 5. SELIP SAAT LAUNCH / KURANG SLIDE DRIFT (sadar mode goal!)
-  if (/kurang\s*(bebas|ngepot|slide|buang)|susah\s*(drift|nyamping)/.test(q)) {
-    matchedTopics.push('Drift Rear Slide');
-    setSus('tirePressureRear', Number(clamp(Math.max(sus.tirePressureRear + 5, 38), 28, 50).toFixed(1)), 'Tekanan Ban Belakang', 'PSI', 1);
-    setAln('camberRear', -0.3, 'Camber Belakang', '%', 2);
-    setAln('upperCasterFront', Number(clamp(Math.max(aln.upperCasterFront + 0.8, 4.0), 1, 5.8).toFixed(2)), 'Caster Depan', '%', 2);
+  // 5. DRIFT SLIDE vs WHEELSPIN
+  if (/kurang\s*(bebas|ngepot|slide|buang)|susah\s*(drift|nyamping)|hard\s*to\s*(kick|slide|drift)/.test(q)) {
+    matchedTopics.push(en ? 'Easier Rear Slide' : 'Drift Rear Slide');
+    setSus('tirePressureRear', Number(clamp(Math.max(sus.tirePressureRear + 5, 38), 28, 50).toFixed(1)), en ? 'Rear Tire Pressure' : 'Tekanan Ban Belakang', 'PSI', 1);
+    setAln('camberRear', -0.3, en ? 'Rear Camber' : 'Camber Belakang', '%', 2);
+    setAln('upperCasterFront', Number(clamp(Math.max(aln.upperCasterFront + 0.8, 4.0), 1, 5.8).toFixed(2)), en ? 'Front Caster' : 'Caster Depan', '%', 2);
     replyParts.push(
-      `Biar pantat lebih gampang lepas & sudut drift tahan lama, kita naikin PSI ban belakang ke zona 38 PSI, tegakin camber belakang ke -0.3%, dan tambah caster depan biar self-steer lancar.`
+      en
+        ? 'Raised rear tire pressure toward 38 PSI, stood rear camber closer to -0.3%, and added front caster for smooth self-steer.'
+        : 'PSI ban belakang dinaikkan ke kisaran 38 PSI, camber belakang ditegakkan ke -0.3%, dan caster depan ditambah agar self-steer lancar.'
     );
   } else if (/selip|slip|spin|launch|start\s*(licin|lambat|berat)|wheelspin|60\s*ft/.test(q)) {
-    matchedTopics.push(setup.goal === 'drag' ? 'Grip Launch' : 'Traksi Roda Penggerak');
+    matchedTopics.push(
+      en
+        ? setup.goal === 'drag'
+          ? 'Launch Grip'
+          : 'Driven Traction'
+        : setup.goal === 'drag'
+          ? 'Grip Launch'
+          : 'Traksi Roda Penggerak'
+    );
     if (setup.goal === 'drag') {
       if (setup.drivetrain === 'awd') {
-        setSus('tirePressureFront', 23.5, 'Tekanan Ban Depan', 'PSI', 1);
-        setSus('tirePressureRear', 20.5, 'Tekanan Ban Belakang', 'PSI', 1);
+        setSus('tirePressureFront', 23.5, en ? 'Front Tire Pressure' : 'Tekanan Ban Depan', 'PSI', 1);
+        setSus('tirePressureRear', 20.5, en ? 'Rear Tire Pressure' : 'Tekanan Ban Belakang', 'PSI', 1);
       } else if (setup.drivetrain === '4wd') {
-        setSus('tirePressureFront', 23.0, 'Tekanan Ban Depan', 'PSI', 1);
-        setSus('tirePressureRear', 21.0, 'Tekanan Ban Belakang', 'PSI', 1);
+        setSus('tirePressureFront', 23.0, en ? 'Front Tire Pressure' : 'Tekanan Ban Depan', 'PSI', 1);
+        setSus('tirePressureRear', 21.0, en ? 'Rear Tire Pressure' : 'Tekanan Ban Belakang', 'PSI', 1);
       } else if (setup.drivetrain === 'rwd') {
-        setSus('tirePressureRear', 16.5, 'Tekanan Ban Belakang', 'PSI', 1);
+        setSus('tirePressureRear', 16.5, en ? 'Rear Tire Pressure' : 'Tekanan Ban Belakang', 'PSI', 1);
       } else {
-        setSus('tirePressureFront', 18.5, 'Tekanan Ban Depan', 'PSI', 1);
+        setSus('tirePressureFront', 18.5, en ? 'Front Tire Pressure' : 'Tekanan Ban Depan', 'PSI', 1);
       }
-      setAln('camberFront', -0.2, 'Camber Depan', '%', 2);
-      setAln('camberRear', -0.2, 'Camber Belakang', '%', 2);
-      setSus('reboundFront', clamp(roundTo(Math.min(sus.reboundFront, 5000), 100), 2500, 12000), 'Rebound Depan', 'N/m/s');
+      setAln('camberFront', -0.2, en ? 'Front Camber' : 'Camber Depan', '%', 2);
+      setAln('camberRear', -0.2, en ? 'Rear Camber' : 'Camber Belakang', '%', 2);
+      setSus('reboundFront', clamp(roundTo(Math.min(sus.reboundFront, 5000), 100), 2500, 12000), en ? 'Front Rebound' : 'Rebound Depan', 'N/m/s');
       replyParts.push(
-        `Supaya nggak wheelspin pas start drag, kita lurusin camber mendekati -0.2% biar seluruh tapak ban nempel aspal lurus, ratakan tekanan ban traksi buat ${setup.drivetrain.toUpperCase()}, dan buka sedikit rebound depan biar bobot gampang pindah.`
+        en
+          ? `Squared up camber near -0.2%, matched ${setup.drivetrain.toUpperCase()} drag tire pressures, and freed up front rebound for cleaner weight transfer off the line.`
+          : `Camber diluruskan mendekati -0.2%, tekanan ban disesuaikan untuk ${setup.drivetrain.toUpperCase()}, dan rebound depan dibuka sedikit agar transfer bobot lancar.`
       );
     } else {
       const targetRearPsi = setup.goal === 'rally' ? 23.5 : 27.0;
       if (setup.drivetrain !== 'fwd') {
-        setSus('tirePressureRear', Number(clamp(sus.tirePressureRear - 2.5, 21, targetRearPsi).toFixed(1)), 'Tekanan Ban Belakang', 'PSI', 1);
+        setSus('tirePressureRear', Number(clamp(sus.tirePressureRear - 2.5, 21, targetRearPsi).toFixed(1)), en ? 'Rear Tire Pressure' : 'Tekanan Ban Belakang', 'PSI', 1);
       }
       if (setup.drivetrain !== 'rwd') {
-        setSus('tirePressureFront', Number(clamp(sus.tirePressureFront - 2.0, 22, 28.5).toFixed(1)), 'Tekanan Ban Depan', 'PSI', 1);
+        setSus('tirePressureFront', Number(clamp(sus.tirePressureFront - 2.0, 22, 28.5).toFixed(1)), en ? 'Front Tire Pressure' : 'Tekanan Ban Depan', 'PSI', 1);
       }
       if (isBoosted && eng.boostByGear.length > 0) {
         const tamed = eng.boostByGear.map((b, i) => (i === 0 ? Number(clamp(b * 0.82, 0.4, 3.2).toFixed(2)) : b));
         nextEng.boostByGear = tamed;
         changes.push({
-          label: 'Boost Gigi 1 (Anti-Spin)',
+          label: en ? '1st Gear Boost' : 'Boost Gigi 1 (Anti-Spin)',
           fromText: `${eng.boostByGear[0].toFixed(2)} Bar`,
           toText: `${tamed[0].toFixed(2)} Bar`,
         });
       }
       replyParts.push(
-        `Untuk ngurangin ban selip di mode ${setup.goal.replace('_', ' ')} tanpa ngorbanin camber tikungan, kita turunin dikit PSI ban penggerak${isBoosted ? ' dan jinakkan sedikit boost gigi 1' : ''}.`
+        en
+          ? `Lowered driven tire pressure${isBoosted ? ' and trimmed 1st-gear boost' : ''} to reduce wheelspin without giving up cornering camber.`
+          : `Tekanan ban penggerak diturunkan sedikit${isBoosted ? ' dan boost gigi 1 dijinakkan' : ''} agar traksi naik tanpa mengorbankan camber tikungan.`
       );
     }
   }
 
-  // 6. CEPER / MENTOK / OFF-ROAD
-  if (/ceper|mentok|gesrot|nyangkut|batu|tanah|lubang|ground\s*clearance|pendek/.test(q)) {
-    matchedTopics.push('Naikkan Tinggi Mobil');
+  // 6. LOW / BOTTOMS OUT
+  if (/ceper|mentok|gesrot|nyangkut|batu|tanah|lubang|ground\s*clearance|pendek|bottom(s)?\s*out|too\s*low/.test(q)) {
+    matchedTopics.push(en ? 'Raise Ride Height' : 'Naikkan Tinggi Mobil');
     const hf = Number(clamp(sus.heightFront + 0.035, -0.05, 0.16).toFixed(3));
     const hr = Number(clamp(sus.heightRear + 0.035, -0.05, 0.16).toFixed(3));
-    setSus('heightFront', hf, 'Tinggi Depan', 'm', 3);
-    setSus('heightRear', hr, 'Tinggi Belakang', 'm', 3);
+    setSus('heightFront', hf, en ? 'Front Height' : 'Tinggi Depan', 'm', 3);
+    setSus('heightRear', hr, en ? 'Rear Height' : 'Tinggi Belakang', 'm', 3);
     replyParts.push(
-      `Biar nggak mentok & gesrot lagi, kita naikkin tinggi suspensi depan-belakang sekitar +0.035 m untuk nambah ground clearance dan travel shock.`
+      en
+        ? 'Raised front and rear ride height by +0.035 m to add ground clearance and shock travel.'
+        : 'Tinggi suspensi depan dan belakang dinaikkan +0.035 m untuk menambah ground clearance.'
     );
   }
 
-  // 7. REM KURANG PAKEM / NGUNCI
-  if (/rem|ngerem|lock|ngunci|pakem|blong/.test(q)) {
-    matchedTopics.push('Setelan Rem');
+  // 7. BRAKES
+  if (/rem|ngerem|lock|ngunci|pakem|blong|brake/.test(q)) {
+    matchedTopics.push(en ? 'Brake Tuning' : 'Setelan Rem');
     suggestedTab = 'alignment';
     if (/ngunci|lock|liar/.test(q)) {
       const bf = clamp(aln.brakeForcePct - 10, 70, 115);
       setAln('brakeForcePct', bf, 'Brake Force', '%', 0);
-      setSus('reboundRear', clamp(roundTo(sus.reboundRear * 1.15, 100), 3000, 22000), 'Rebound Belakang', 'N/m/s');
+      setSus('reboundRear', clamp(roundTo(sus.reboundRear * 1.15, 100), 3000, 22000), en ? 'Rear Rebound' : 'Rebound Belakang', 'N/m/s');
       replyParts.push(
-        `Kalau roda gampang ngunci pas ngerem keras, turunin Brake Force sedikit dan kencengin rebound belakang biar bobot nggak langsung pindah liar ke depan.`
+        en
+          ? 'Dropped brake force slightly and added rear rebound damping to keep weight transfer calm under hard braking.'
+          : 'Brake Force diturunkan sedikit dan rebound belakang dikencangkan supaya roda tidak gampang mengunci.'
       );
     } else {
       const bf = clamp(Math.min(aln.brakeForcePct + 8, 112), 80, 115);
       setAln('brakeForcePct', bf, 'Brake Force', '%', 0);
       replyParts.push(
-        `Untuk nambah gigitan rem tanpa bikin gampang lock-up, kita naikkin Brake Force Multiplier ke zona aman (${bf}%).`
+        en
+          ? `Raised Brake Force Multiplier to ${bf}% for stronger bite before lock-up.`
+          : `Brake Force Multiplier dinaikkan ke ${bf}% agar rem lebih pakem tanpa cepat mengunci.`
       );
     }
   }
 
-  // 8. TURBO LAG / KURANG RESPONSIF / LETUPAN
-  if (/lag|loyo|jambak|ngos|lemot|lambat\s*naik|boost|turbo|tenaga/.test(q) && isBoosted) {
-    matchedTopics.push('Respon Turbo & Boost');
+  // 8. TURBO LAG
+  if (/lag|loyo|jambak|ngos|lemot|lambat\s*naik|boost|turbo|tenaga|spool/.test(q) && isBoosted) {
+    matchedTopics.push(en ? 'Turbo Response' : 'Respon Turbo & Boost');
     suggestedTab = 'engine';
     const nextAl = Number(clamp(Math.max(eng.maxAntiLagPower, 0.58), 0, 0.9).toFixed(2));
     setEng('maxAntiLagPower', nextAl, 'Max Anti-lag Power', '', 2);
@@ -337,7 +416,7 @@ export function analyzeUserFeedback(
     nextEng.boostByGear = boosted;
     nextEng.boostOverride = true;
     changes.push({
-      label: 'Boost-by-Gear (Puncak)',
+      label: en ? 'Peak Boost-by-Gear' : 'Boost-by-Gear (Puncak)',
       fromText: `${Math.max(...eng.boostByGear).toFixed(2)} Bar`,
       toText: `${maxB.toFixed(2)} Bar`,
     });
@@ -345,47 +424,55 @@ export function analyzeUserFeedback(
       setEng('boostCutBar', Number((maxB + 0.35).toFixed(2)), 'Boost Cut Limit', ' Bar', 2);
     }
     replyParts.push(
-      `Buat ngilangin turbo lag dan nambah jambakan, kita naikkin Anti-lag biar spool turbo selalu siap, geser naik Boost-by-Gear sedikit, dan pastikan Boost Cut aman di atas puncak boost.`
+      en
+        ? 'Raised anti-lag to keep the turbo spooled, bumped boost-by-gear slightly, and pushed boost cut safely above peak target.'
+        : 'Anti-lag dinaikkan agar spool turbo selalu siap, Boost-by-Gear ditambah sedikit, dan Boost Cut disesuaikan di atas puncak.'
     );
   }
 
-  // 9. POPS & BANGS / MELETUP / OVERRUN
-  if (/letup|meletup|pop|bang|overrun|backfire|knalpot|api/.test(q) && setup.aspiration !== 'ev') {
+  // 9. POPS & BANGS
+  if (/letup|meletup|pop|bang|overrun|backfire|knalpot|api|flame/.test(q) && setup.aspiration !== 'ev') {
     matchedTopics.push('Pops & Bangs');
     suggestedTab = 'engine';
     setEng('decelExtraFuelPct', clamp(Math.max(eng.decelExtraFuelPct, 28), 0, 60), 'Decel Extra Fuel', '%', 0);
     setEng('decelSparkRetard', clamp(Math.min(eng.decelSparkRetard, -20), -40, 5), 'Decel Spark Retard', '°', 0);
     setEng('afterfireInstantAmt', clamp(Math.max(eng.afterfireInstantAmt, 60), 0, 100), 'Instant Afterfire', '%', 0);
     replyParts.push(
-      `Siap! Untuk suara knalpot lebih meletup pas lepas gas, kita tambah ekstra fuel overrun, mundurin spark retard lebih negatif, dan gedein Instant Afterfire.`
+      en
+        ? 'Increased overrun fuel, retarded decel spark further, and raised instant afterfire for sharper pops and bangs.'
+        : 'Extra fuel overrun ditambah, spark retard dimundurkan, dan Instant Afterfire dinaikkan untuk letupan knalpot.'
     );
   }
 
-  // 10. TOP SPEED / GIGI PENDEK / GIGI PANJANG / NANJAK KARGO
-  if (/top\s*speed|mentok|napas|gigi\s*(pendek|panjang)|nanjak|tanjak|kargo|berat|hemat|boros/.test(q)) {
-    matchedTopics.push('Rasio Gigi');
+  // 10. GEARING / UPHILL / HIGHWAY RPM
+  if (/top\s*speed|mentok|napas|gigi\s*(pendek|panjang)|nanjak|tanjak|kargo|berat|hemat|boros|uphill|highway|rpm\s*too\s*high/.test(q)) {
+    matchedTopics.push(en ? 'Gear Ratios' : 'Rasio Gigi');
     suggestedTab = 'transmission';
-    if (/nanjak|tanjak|kargo|berat|gigi\s*panjang/.test(q)) {
+    if (/nanjak|tanjak|kargo|berat|gigi\s*panjang|uphill|cargo|struggle/.test(q)) {
       const nextFd = Number(clamp(tr.finalDrive + 0.3, 1.5, 7.2).toFixed(2));
       nextTr.finalDrive = nextFd;
       changes.push({
-        label: 'Final Drive (Lebih Pendek)',
+        label: en ? 'Final Drive (Shorter)' : 'Final Drive (Lebih Pendek)',
         fromText: tr.finalDrive.toFixed(2),
         toText: nextFd.toFixed(2),
       });
       replyParts.push(
-        `Biar enteng start di tanjakan dan narik beban nggak ngos-ngosan, kita pendekin Final Drive sedikit supaya torsi roda naik di tiap gigi.`
+        en
+          ? 'Shortened the final drive slightly to add wheel torque for steep hills and heavy loads.'
+          : 'Final Drive dipendekkan sedikit agar torsi roda lebih kuat di tanjakan dan beban berat.'
       );
     } else {
       const nextFd = Number(clamp(tr.finalDrive - 0.25, 1.5, 7.2).toFixed(2));
       nextTr.finalDrive = nextFd;
       changes.push({
-        label: 'Final Drive (Lebih Panjang)',
+        label: en ? 'Final Drive (Taller)' : 'Final Drive (Lebih Panjang)',
         fromText: tr.finalDrive.toFixed(2),
         toText: nextFd.toFixed(2),
       });
       replyParts.push(
-        `Kalau RPM cepet mentok atau kurang hemat/top speed, kita panjangin Final Drive sedikit biar napas tiap gigi lebih lega.`
+        en
+          ? 'Lengthened the final drive slightly to drop highway RPM and gain top-speed headroom.'
+          : 'Final Drive dipanjangkan sedikit agar RPM tol lebih rendah dan napas gigi lebih panjang.'
       );
     }
   }
@@ -401,8 +488,9 @@ export function analyzeUserFeedback(
       id: `fb-${Date.now()}`,
       query,
       matchedTopics: [],
-      reply:
-        'Aku belum nangkep keluhan spesifiknya nih, bro. Coba sebutin gejala yang dirasa, misal: "limbung pas belok", "ban selip pas launch", "suspensi terlalu keras", "pantat nyapu", "turbo lag", atau "gigi kurang panjang".',
+      reply: en
+        ? 'Try a specific symptom like "body roll in corners", "wheelspin on launch", "suspension too stiff", "rear steps out", "turbo lag", or "struggles uphill".'
+        : 'Belum ada gejala spesifik yang terbaca. Coba tulis seperti: "limbung pas belok", "ban selip pas launch", "suspensi terlalu keras", "pantat nyapu", "turbo lag", atau "gigi kurang panjang".',
       changes: [],
       createdAt: Date.now(),
     };
