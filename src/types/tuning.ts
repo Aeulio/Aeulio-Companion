@@ -1,0 +1,324 @@
+export type AspirationType =
+  | 'na'
+  | 'turbo'
+  | 'supercharged'
+  | 'diesel'
+  | 'ev';
+
+export type DrivetrainType = 'awd' | 'rwd' | 'fwd';
+
+export type BuildGoalType =
+  | 'drag'
+  | 'track'
+  | 'drift'
+  | 'rally'
+  | 'daily_cargo';
+
+export type DataSourceType = 'manual' | 'import_pc' | 'udp';
+
+export type TransmissionType =
+  | 'manual'
+  | 'automatic'
+  | 'dct'
+  | 'sequential'
+  | 'cvt'
+  | 'heavy_truck';
+
+export type GearCount = 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 12 | 14 | 18;
+
+export type MainTabId =
+  | 'suspension'
+  | 'alignment'
+  | 'engine'
+  | 'transmission'
+  | 'drag_lab'
+  | 'troubleshooter'
+  | 'telemetry';
+
+export interface DragTimeMetrics {
+  quarterMileSec: number; // 1/4 mile / 402m ET (s)
+  trapSpeedKmh: number; // 1/4 mile trap speed (km/h)
+  zeroToHundredSec: number; // 0-100 km/h (s)
+  sixtyFtSec: number; // 60ft launch (s)
+}
+
+export interface DragRunRecord extends DragTimeMetrics {
+  id: string;
+  label: string;
+  notes: string;
+  createdAt: number;
+}
+
+export interface DragLabState {
+  baseline: DragTimeMetrics & { notes: string };
+  runs: DragRunRecord[];
+  activeRunId: string | null; // null => compare against estimated setup or latest run
+  compareMode: 'estimated' | 'manual_run';
+}
+
+export interface VehicleSetup {
+  carName: string;
+  aspiration: AspirationType;
+  drivetrain: DrivetrainType;
+  goal: BuildGoalType;
+  dataSource: DataSourceType;
+  dieselHasTurbo?: boolean;
+}
+
+export interface SuspensionTune {
+  springFront: number; // N/m
+  springRear: number; // N/m
+  bumpFront: number; // N/m/s
+  bumpRear: number; // N/m/s
+  reboundFront: number; // N/m/s
+  reboundRear: number; // N/m/s
+  heightFront: number; // +m
+  heightRear: number; // +m
+  tirePressureFront: number; // PSI
+  tirePressureRear: number; // PSI
+}
+
+export interface AlignmentTune {
+  camberFront: number; // %
+  camberRear: number; // %
+  upperCamberFront: number; // %
+  upperCamberRear: number; // %
+  upperCasterFront: number; // %
+  toeTrimFront: number; // %
+  toeTrimRear: number; // %
+  toeAdjustFront: number; // %
+  toeAdjustRear: number; // %
+  brakeForcePct: number; // %
+}
+
+export interface EngineTune {
+  targetAfr: number; // AFR (Simple Mode)
+  ignitionTimingDeg: number; // °
+  boostOverride: boolean;
+  boostByGear: number[]; // Bar per gear
+  boostCutBar: number; // Bar
+  wastegatePsi: number; // PSI
+  rpmLimit: number; // RPM
+  rpmCutTime: number; // s
+  decelExtraFuelPct: number; // %
+  decelCutDelay: number; // s
+  decelSparkRetard: number; // °
+  afterfireInstantAmt: number; // 0-100
+  afterfireSustainedAmt: number; // 0-100
+  afterfireTime: number; // s
+  afterfireVolume: number; // 0-2
+  maxAntiLagPower: number; // 0-1
+}
+
+export interface HeavyTruckOptions {
+  rangeMode: 'low' | 'high';
+  splitterMode: 'low' | 'high';
+  rangeRatio: number; // e.g., 3.15
+  splitterRatio: number; // e.g., 1.24
+  crawlerRatio: number; // e.g., 14.5
+  useCrawler: boolean;
+}
+
+export interface TransmissionTune {
+  type: TransmissionType;
+  gearCount: GearCount;
+  finalDrive: number;
+  tireCircumferenceM: number; // meters
+  redlineRpm: number;
+  shiftRpm: number;
+  cruiseSpeedKmh: number;
+  cargoWeightTons: number; // dipakai untuk evaluasi Daily / Hauling Kargo
+  gearRatios: number[]; // length === gearCount
+  heavyTruck: HeavyTruckOptions;
+}
+
+export interface TuningState {
+  suspension: SuspensionTune;
+  alignment: AlignmentTune;
+  engine: EngineTune;
+  transmission: TransmissionTune;
+}
+
+export type PartialTuningPatch = {
+  suspension?: Partial<SuspensionTune>;
+  alignment?: Partial<AlignmentTune>;
+  engine?: Partial<EngineTune>;
+  transmission?: Partial<Omit<TransmissionTune, 'heavyTruck'>> & {
+    heavyTruck?: Partial<HeavyTruckOptions>;
+  };
+};
+
+export type AdviceSeverity = 'critical' | 'warning' | 'optimal';
+
+export type AdviceCategory =
+  | 'suspension'
+  | 'alignment'
+  | 'engine'
+  | 'transmission';
+
+export interface MechanicAdvice {
+  id: string;
+  severity: AdviceSeverity;
+  category: AdviceCategory;
+  title: string;
+  message: string;
+  currentText: string;
+  targetText: string;
+  fixLabel?: string;
+  patch?: PartialTuningPatch;
+}
+
+export interface GearCalcRow {
+  gearLabel: string;
+  gearNumber: number;
+  isCrawler?: boolean;
+  ratio: number;
+  effectiveRatio: number;
+  maxSpeedKmh: number;
+  maxSpeedMph: number;
+  upshiftDropRpm: number | null; // RPM landing after upshift to next gear
+  rpmDelta: number | null; // RPM drop amount
+  wheelSpeedAtCruiseKmh?: number;
+}
+
+export interface TroubleshootAction {
+  label: string;
+  detail: string;
+  fixLabel?: string;
+  patch?: PartialTuningPatch;
+}
+
+export interface TroubleshootSymptom {
+  id: string;
+  title: string;
+  summary: string;
+  commonGoals: BuildGoalType[];
+  steps: TroubleshootAction[];
+}
+
+export type TelemetrySourceType = 'idle' | 'demo' | 'outgauge' | 'extended';
+
+export interface WheelTelemetry {
+  suspensionPosMm: number; // + kompres / bump, - turun / rebound
+  suspensionPct: number; // 0..100% dari stroke normal
+  suspensionVelMs: number; // m/s (+ kompres cepat, - membal cepat)
+  bottomedOut: boolean;
+  wheelSpeedKmh: number;
+  slipRatio: number; // 0..1+ (0.15+ mulai selip)
+  tireTempC: number;
+}
+
+export interface WheelTelemetrySet {
+  fl: WheelTelemetry;
+  fr: WheelTelemetry;
+  rl: WheelTelemetry;
+  rr: WheelTelemetry;
+}
+
+export interface ObdEngineSpec {
+  engineName?: string;
+  forcedInduction?: string;
+  targetIdleRpm?: number;
+  revLimiterRpm?: number;
+  limiterStrategy?: string;
+  cutDurationMs?: number;
+  wastegateBar?: number;
+  fuelSystem?: string;
+  fuelInUse?: string;
+  fuelRequirement?: string;
+  fuelOctane?: string;
+}
+
+export interface ObdDrivetrainSpec {
+  forwardGears?: number;
+  transferCase?: string;
+  shiftResponse?: string;
+  clutchCondition?: string;
+  clutchTempC?: number;
+  fluidQualityPct?: number;
+  fluidLevelPct?: number;
+  frontDiff?: string;
+  frontFinalDrive?: number;
+  rearDiff?: string;
+  rearFinalDrive?: number;
+  rearPreloadNm?: number;
+  transmissionCondition?: string;
+}
+
+export interface ObdDiagnosticsStatus {
+  outputRestriction?: string;
+  forcedInduction?: string;
+  combustionStability?: string;
+  idleStability?: string;
+  misfireRisk?: string;
+  mixture?: string;
+  knock?: string;
+  fuelDelivery?: string;
+  engineCondition?: string;
+}
+
+export interface AutoTuneChangeItem {
+  label: string;
+  fromText: string;
+  toText: string;
+}
+
+export interface AutoTuneEvent {
+  id: string;
+  ruleKey: string;
+  title: string;
+  message: string;
+  changes: AutoTuneChangeItem[];
+  patch: PartialTuningPatch;
+  undoPatch: PartialTuningPatch;
+  createdAt: number;
+  undone?: boolean;
+}
+
+export interface TelemetryPacket {
+  rpm: number;
+  maxRpm: number;
+  speedKmh: number;
+  gear: number; // -1 = R, 0 = N, 1..N = forward
+  gearLabel: string;
+  boostBar: number;
+  engineTempC: number;
+  oilTempC: number;
+  fuelPct: number;
+  throttle: number; // 0..1
+  brake: number; // 0..1
+  clutch: number; // 0..1
+  timestamp: number;
+  source?: TelemetrySourceType;
+  vehicleName?: string | null;
+  engineRunning?: boolean;
+  engineLoadPct?: number | null;
+  // Extended fields (OutGauge oilPressure + BeamNG Lua JSON UDP)
+  oilPressureBar?: number | null;
+  afr?: number | null;
+  afrEstimated?: boolean;
+  ignitionTimingDeg?: number | null;
+  fuelFlowLph?: number | null;
+  intakeTempC?: number | null;
+  exhaustTempC?: number | null;
+  steering?: number | null; // -1..1
+  gLat?: number | null;
+  gLong?: number | null;
+  gVert?: number | null;
+  pitchDeg?: number | null;
+  rollDeg?: number | null;
+  wheels?: WheelTelemetrySet | null;
+  engineSpec?: ObdEngineSpec | null;
+  drivetrainSpec?: ObdDrivetrainSpec | null;
+  diagnostics?: ObdDiagnosticsStatus | null;
+}
+
+export interface ParsedPcResult {
+  success: boolean;
+  fileName: string;
+  modelName?: string;
+  matchedFields: { label: string; rawKey: string; rawValue: number; mappedValue: string }[];
+  ignoredVarsCount: number;
+  patch: PartialTuningPatch;
+  error?: string;
+}

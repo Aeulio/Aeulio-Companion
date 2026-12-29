@@ -1,0 +1,6 @@
+{
+  "name": "BeamNG RLS Mechanic Companion",
+  "description": "Pendamping tuning offline untuk BeamNG.drive mod RLS & Fuel/Ignition dengan kalkulator rasio gigi dinamis, analisa Teman Mekanik, import file .pc, dan monitor OutGauge UDP Telemetry.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,258 @@
+import { RotateCcw } from 'lucide-react';
+import { getGoalTargetBands } from '../data/presets';
+import { AlignmentTune, VehicleSetup } from '../types/tuning';
+import { SliderControl } from './SliderControl';
+
+interface AlignmentTabProps {
+  setup: VehicleSetup;
+  values: AlignmentTune;
+  defaults: AlignmentTune;
+  onChange: (patch: Partial<AlignmentTune>) => void;
+  onReset: () => void;
+}
+
+export function AlignmentTab({
+  setup,
+  values,
+  defaults,
+  onChange,
+  onReset,
+}: AlignmentTabProps) {
+  const bands = getGoalTargetBands(setup.goal, setup.drivetrain);
+  const fToeDeg = Math.max(-18, Math.min(18, values.toeAdjustFront * 12));
+  const rToeDeg = Math.max(-18, Math.min(18, values.toeAdjustRear * 12));
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-700">
+        <div>
+          <h2 className="font-display text-xl font-bold text-zinc-100">
+            Wheel Alignment & Rem
+          </h2>
+          <p className="text-xs text-zinc-400 mt-0.5">
+            Visualisasi skematis langsung berubah mengikuti sudut camber dan toe roda depan/belakang.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onReset}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-600 text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors cursor-pointer"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          Reset Alignment & Rem
+        </button>
+      </div>
+
+      {/* Live schematic SVG */}
+      <div className="grid md:grid-cols-2 gap-4 bg-[#121215] border border-zinc-700 rounded-md p-4">
+        <div className="flex flex-col items-center">
+          <span className="text-xs text-zinc-400 mb-2">
+            Tampak Atas — Toe Angle (Depan ↑)
+          </span>
+          <svg
+            viewBox="0 0 260 150"
+            className="w-full max-w-[260px] h-[130px]"
+            aria-label="Diagram sudut toe roda tampak atas"
+          >
+            <rect
+              x="76"
+              y="22"
+              width="108"
+              height="106"
+              rx="14"
+              fill="#18181b"
+              stroke="#3f3f46"
+              strokeWidth="1.5"
+            />
+            <line x1="130" y1="10" x2="130" y2="140" stroke="#3f3f46" strokeDasharray="4 4" />
+            {/* Front Left */}
+            <g style={{ transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)' }} transform={`translate(62 46) rotate(${fToeDeg})`}>
+              <rect x="-8" y="-20" width="16" height="40" rx="3" fill="#f97316" fillOpacity="0.85" />
+            </g>
+            {/* Front Right */}
+            <g style={{ transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)' }} transform={`translate(198 46) rotate(${-fToeDeg})`}>
+              <rect x="-8" y="-20" width="16" height="40" rx="3" fill="#f97316" fillOpacity="0.85" />
+            </g>
+            {/* Rear Left */}
+            <g style={{ transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)' }} transform={`translate(62 104) rotate(${rToeDeg})`}>
+              <rect x="-8" y="-20" width="16" height="40" rx="3" fill="#a1a1aa" />
+            </g>
+            {/* Rear Right */}
+            <g style={{ transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)' }} transform={`translate(198 104) rotate(${-rToeDeg})`}>
+              <rect x="-8" y="-20" width="16" height="40" rx="3" fill="#a1a1aa" />
+            </g>
+            <text x="130" y="70" textAnchor="middle" fill="#a1a1aa" fontSize="10" fontFamily="JetBrains Mono">
+              F {values.toeAdjustFront.toFixed(2)}%
+            </text>
+            <text x="130" y="88" textAnchor="middle" fill="#71717a" fontSize="10" fontFamily="JetBrains Mono">
+              R {values.toeAdjustRear.toFixed(2)}%
+            </text>
+          </svg>
+        </div>
+
+        <div className="flex flex-col items-center">
+          <span className="text-xs text-zinc-400 mb-2">
+            Tampak Depan — Camber Angle (diperbesar agar jelas)
+          </span>
+          <svg
+            viewBox="0 0 260 150"
+            className="w-full max-w-[260px] h-[130px]"
+            aria-label="Diagram sudut camber roda tampak depan"
+          >
+            <line x1="20" y1="122" x2="240" y2="122" stroke="#52525b" strokeWidth="2" />
+            {/* Front axle camber visual */}
+            <g style={{ transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)' }} transform={`translate(75 88) rotate(${-values.camberFront * 3.5})`}>
+              <rect x="-12" y="-32" width="24" height="64" rx="4" fill="#f97316" fillOpacity="0.85" />
+            </g>
+            <g style={{ transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)' }} transform={`translate(185 88) rotate(${values.camberFront * 3.5})`}>
+              <rect x="-12" y="-32" width="24" height="64" rx="4" fill="#f97316" fillOpacity="0.85" />
+            </g>
+            <line x1="82" y1="88" x2="178" y2="88" stroke="#3f3f46" strokeWidth="3" />
+            <text x="130" y="34" textAnchor="middle" fill="#f4f4f5" fontSize="11" fontFamily="JetBrains Mono">
+              Depan {values.camberFront.toFixed(2)}% · Belakang {values.camberRear.toFixed(2)}%
+            </text>
+            <text x="130" y="140" textAnchor="middle" fill="#a1a1aa" fontSize="10" fontFamily="JetBrains Mono">
+              Caster Depan {values.upperCasterFront.toFixed(2)}%
+            </text>
+          </svg>
+        </div>
+      </div>
+
+      <div className="grid xl:grid-cols-2 gap-6">
+        <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5">
+          <h3 className="font-display font-semibold text-base text-zinc-100 pb-2 border-b border-zinc-700 mb-2">
+            Poros Depan (Front Alignment)
+          </h3>
+          <SliderControl
+            label="Camber Adjust Depan"
+            value={values.camberFront}
+            min={bands.camberFront.min}
+            max={bands.camberFront.max}
+            step={0.05}
+            decimals={2}
+            unit="%"
+            defaultValue={defaults.camberFront}
+            idealMin={bands.camberFront.idealMin}
+            idealMax={bands.camberFront.idealMax}
+            onChange={(v) => onChange({ camberFront: v })}
+          />
+          <SliderControl
+            label="Upper Camber Depan"
+            value={values.upperCamberFront}
+            min={-5}
+            max={5}
+            step={0.05}
+            decimals={2}
+            unit="%"
+            defaultValue={defaults.upperCamberFront}
+            onChange={(v) => onChange({ upperCamberFront: v })}
+          />
+          <SliderControl
+            label="Upper Caster Depan"
+            value={values.upperCasterFront}
+            min={bands.casterFront.min}
+            max={bands.casterFront.max}
+            step={0.05}
+            decimals={2}
+            unit="%"
+            defaultValue={defaults.upperCasterFront}
+            idealMin={bands.casterFront.idealMin}
+            idealMax={bands.casterFront.idealMax}
+            onChange={(v) => onChange({ upperCasterFront: v })}
+          />
+          <SliderControl
+            label="Toe Trim Depan"
+            value={values.toeTrimFront}
+            min={-2}
+            max={2}
+            step={0.05}
+            decimals={2}
+            unit="%"
+            defaultValue={defaults.toeTrimFront}
+            onChange={(v) => onChange({ toeTrimFront: v })}
+          />
+          <SliderControl
+            label="Toe Adjust Depan"
+            value={values.toeAdjustFront}
+            min={bands.toeAdjustFront.min}
+            max={bands.toeAdjustFront.max}
+            step={0.05}
+            decimals={2}
+            unit="%"
+            defaultValue={defaults.toeAdjustFront}
+            idealMin={bands.toeAdjustFront.idealMin}
+            idealMax={bands.toeAdjustFront.idealMax}
+            onChange={(v) => onChange({ toeAdjustFront: v })}
+          />
+        </section>
+
+        <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5">
+          <h3 className="font-display font-semibold text-base text-zinc-100 pb-2 border-b border-zinc-700 mb-2">
+            Poros Belakang & Rem
+          </h3>
+          <SliderControl
+            label="Camber Adjust Belakang"
+            value={values.camberRear}
+            min={bands.camberRear.min}
+            max={bands.camberRear.max}
+            step={0.05}
+            decimals={2}
+            unit="%"
+            defaultValue={defaults.camberRear}
+            idealMin={bands.camberRear.idealMin}
+            idealMax={bands.camberRear.idealMax}
+            onChange={(v) => onChange({ camberRear: v })}
+          />
+          <SliderControl
+            label="Upper Camber Belakang"
+            value={values.upperCamberRear}
+            min={-5}
+            max={5}
+            step={0.05}
+            decimals={2}
+            unit="%"
+            defaultValue={defaults.upperCamberRear}
+            onChange={(v) => onChange({ upperCamberRear: v })}
+          />
+          <SliderControl
+            label="Toe Trim Belakang"
+            value={values.toeTrimRear}
+            min={-2}
+            max={2}
+            step={0.05}
+            decimals={2}
+            unit="%"
+            defaultValue={defaults.toeTrimRear}
+            onChange={(v) => onChange({ toeTrimRear: v })}
+          />
+          <SliderControl
+            label="Toe Adjust Belakang"
+            value={values.toeAdjustRear}
+            min={bands.toeAdjustRear.min}
+            max={bands.toeAdjustRear.max}
+            step={0.05}
+            decimals={2}
+            unit="%"
+            defaultValue={defaults.toeAdjustRear}
+            idealMin={bands.toeAdjustRear.idealMin}
+            idealMax={bands.toeAdjustRear.idealMax}
+            onChange={(v) => onChange({ toeAdjustRear: v })}
+          />
+          <SliderControl
+            label="Brake Force Multiplier"
+            value={values.brakeForcePct}
+            min={bands.brakeForcePct.min}
+            max={bands.brakeForcePct.max}
+            step={1}
+            unit="%"
+            defaultValue={defaults.brakeForcePct}
+            idealMin={bands.brakeForcePct.idealMin}
+            idealMax={bands.brakeForcePct.idealMax}
+            hint="Di atas 118% rawan lock-up kalau tanpa ABS."
+            onChange={(v) => onChange({ brakeForcePct: v })}
+          />
+        </section>
+      </div>
+    </div>
+  );
+}
