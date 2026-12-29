@@ -277,6 +277,9 @@ export default function App() {
             <span className="hidden sm:inline">BeamNG RLS Mechanic Companion</span>
             <span className="sm:hidden">BeamNG RLS</span>
           </span>
+          <span className="hidden md:inline-block font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-zinc-400 whitespace-nowrap">
+            v1.0
+          </span>
         </div>
 
         <div className="hidden xl:flex items-center gap-2 text-xs text-zinc-400 whitespace-nowrap">

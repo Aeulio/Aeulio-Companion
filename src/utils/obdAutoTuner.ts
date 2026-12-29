@@ -247,11 +247,13 @@ export function buildObdSnapshot(
     forwardGears: dt?.forwardGears ?? tune.transmission.gearCount,
     transferCase:
       dt?.transferCase ??
-      (setup.drivetrain === 'awd'
-        ? 'Sport Active AWD Transfer Case'
-        : setup.drivetrain === 'rwd'
-          ? 'RWD Driveshaft Direct'
-          : 'FWD Transaxle'),
+      (setup.drivetrain === '4wd'
+        ? 'Selectable 4WD Transfer Case (2H / 4H / 4L)'
+        : setup.drivetrain === 'awd'
+          ? 'Sport Active AWD Transfer Case'
+          : setup.drivetrain === 'rwd'
+            ? 'RWD Driveshaft Direct'
+            : 'FWD Transaxle'),
     shiftResponse: dt?.shiftResponse ?? 'Normal',
     clutchCondition: dt?.clutchCondition ?? 'Normal',
     clutchTempC: Math.round(dt?.clutchTempC ?? (24 + packet.clutch * 36 + (packet.speedKmh > 60 ? 12 : 0))),
@@ -259,13 +261,23 @@ export function buildObdSnapshot(
     fluidLevelPct: Math.round(dt?.fluidLevelPct ?? 92),
     frontDiff:
       dt?.frontDiff ??
-      (setup.drivetrain === 'rwd' ? 'None (Steer Hub)' : setup.goal === 'track' ? 'Helical LSD Front' : 'Open Front Differential'),
+      (setup.drivetrain === 'rwd'
+        ? 'None (Steer Hub)'
+        : setup.drivetrain === '4wd'
+          ? 'Locking Front Differential'
+          : setup.goal === 'track'
+            ? 'Helical LSD Front'
+            : 'Open Front Differential'),
     frontFinalDrive: dt?.frontFinalDrive ?? tune.transmission.finalDrive,
     rearDiff:
       dt?.rearDiff ??
-      (setup.drivetrain === 'fwd' ? 'None (Trailing Hub)' : 'Clutch-Type Rear LSD'),
+      (setup.drivetrain === 'fwd'
+        ? 'None (Trailing Hub)'
+        : setup.drivetrain === '4wd'
+          ? 'Locking Rear Differential'
+          : 'Clutch-Type Rear LSD'),
     rearFinalDrive: dt?.rearFinalDrive ?? tune.transmission.finalDrive,
-    rearPreloadNm: Math.round(dt?.rearPreloadNm ?? (setup.goal === 'drift' ? 110 : 65)),
+    rearPreloadNm: Math.round(dt?.rearPreloadNm ?? (setup.goal === 'drift' ? 110 : setup.drivetrain === '4wd' ? 90 : 65)),
     transmissionCondition: dt?.transmissionCondition ?? 'Normal',
   };
 
@@ -277,7 +289,7 @@ export function buildObdSnapshot(
         : packet.source === 'outgauge'
           ? 'CONNECTED (OutGauge)'
           : packet.source === 'demo'
-            ? 'DEMO STREAM'
+            ? 'SIMULASI UJI'
             : 'WAITING',
     isConnected,
     ignitionLabel: engineRunning ? 'Engine running' : 'Standby / Off',

@@ -53,14 +53,15 @@ export function estimateDragAfterMetrics(
 
   // 1. Skor traksi ban (tekanan ban & kelurusan camber)
   let traction = 74;
-  if (setup.drivetrain === 'awd') {
+  if (setup.drivetrain === 'awd' || setup.drivetrain === '4wd') {
     const pDiff = Math.abs(sus.tirePressureFront - sus.tirePressureRear);
-    if (pDiff <= 3.5 && sus.tirePressureFront >= 22 && sus.tirePressureFront <= 25 && sus.tirePressureRear >= 19 && sus.tirePressureRear <= 22) {
+    const label = setup.drivetrain === '4wd' ? '4WD (4H)' : 'AWD';
+    if (pDiff <= 3.5 && sus.tirePressureFront >= 21 && sus.tirePressureFront <= 25 && sus.tirePressureRear >= 19 && sus.tirePressureRear <= 23) {
       traction += 16;
-      reasons.push('Tekanan ban AWD seimbang → launch lebih lurus & minim slip');
+      reasons.push(`Tekanan ban ${label} seimbang → launch lebih lurus & minim slip`);
     } else if (pDiff >= 7) {
       traction -= 18;
-      reasons.push('Tekanan ban depan-belakang terlalu timpang → bikin loss traksi & center diff stres');
+      reasons.push(`Tekanan ban depan-belakang terlalu timpang → bikin loss traksi & ${setup.drivetrain === '4wd' ? 'transfer case' : 'center diff'} stres`);
     }
   } else if (setup.drivetrain === 'rwd') {
     if (sus.tirePressureRear >= 14 && sus.tirePressureRear <= 19) {

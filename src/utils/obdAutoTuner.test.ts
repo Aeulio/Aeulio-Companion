@@ -121,3 +121,21 @@ test('evaluateLiveAutoTune detects heavy roll and bottom-out', () => {
   assert.equal(ev.ruleKey, 'auto-bottom-out');
   assert.ok((ev.patch.suspension?.springFront ?? 0) > tune.suspension.springFront);
 });
+
+test('buildObdSnapshot renders 4WD transfer case and locking differentials', () => {
+  const setup: VehicleSetup = {
+    carName: 'Gavril D-Series',
+    aspiration: 'diesel',
+    dieselHasTurbo: true,
+    drivetrain: '4wd',
+    goal: 'daily_cargo',
+    dataSource: 'udp',
+  };
+  const tune = createDefaultPreset(setup);
+  const idle = createIdleTelemetryPacket(4200);
+  const snap = buildObdSnapshot(idle, setup, tune);
+  assert.ok(snap.drivetrainInfo.transferCase.includes('4WD'));
+  assert.ok(snap.drivetrainInfo.frontDiff.includes('Locking'));
+  assert.ok(snap.drivetrainInfo.rearDiff.includes('Locking'));
+});
+

@@ -198,7 +198,7 @@ export function SuspensionTab({
             <div className="mt-1 flex items-baseline gap-2 font-mono tabular-nums">
               <span
                 className={`text-lg font-bold ${
-                  setup.drivetrain === 'awd' && Math.abs(pressureDiff) >= 6
+                  (setup.drivetrain === 'awd' || setup.drivetrain === '4wd') && Math.abs(pressureDiff) >= 6
                     ? 'text-amber-400'
                     : 'text-emerald-400'
                 }`}
@@ -211,7 +211,9 @@ export function SuspensionTab({
               {values.tirePressureFront.toFixed(1)} / {values.tirePressureRear.toFixed(1)}
             </span>
             <span className="text-[11px] text-zinc-500">
-              {setup.drivetrain === 'awd' ? 'AWD peka selisih' : `Mode ${setup.drivetrain.toUpperCase()}`}
+              {setup.drivetrain === 'awd' || setup.drivetrain === '4wd'
+                ? `${setup.drivetrain.toUpperCase()} peka selisih`
+                : `Mode ${setup.drivetrain.toUpperCase()}`}
             </span>
           </div>
         </div>

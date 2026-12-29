@@ -255,6 +255,9 @@ export function analyzeUserFeedback(
       if (setup.drivetrain === 'awd') {
         setSus('tirePressureFront', 23.5, 'Tekanan Ban Depan', 'PSI', 1);
         setSus('tirePressureRear', 20.5, 'Tekanan Ban Belakang', 'PSI', 1);
+      } else if (setup.drivetrain === '4wd') {
+        setSus('tirePressureFront', 23.0, 'Tekanan Ban Depan', 'PSI', 1);
+        setSus('tirePressureRear', 21.0, 'Tekanan Ban Belakang', 'PSI', 1);
       } else if (setup.drivetrain === 'rwd') {
         setSus('tirePressureRear', 16.5, 'Tekanan Ban Belakang', 'PSI', 1);
       } else {

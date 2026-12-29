@@ -123,27 +123,31 @@ export function evaluateMechanicAdvice(
     });
   }
 
-  // 4. TIRE PRESSURE IMBALANCE (khusus AWD drag & umum)
+  // 4. TIRE PRESSURE IMBALANCE (khusus AWD/4WD drag & umum)
   const pDiff = Math.abs(sus.tirePressureFront - sus.tirePressureRear);
+  const isAllWheel = setup.drivetrain === 'awd' || setup.drivetrain === '4wd';
+  const dtLabel = setup.drivetrain.toUpperCase();
   if (
-    setup.drivetrain === 'awd' &&
+    isAllWheel &&
     setup.goal === 'drag' &&
     (pDiff >= 5 ||
-      sus.tirePressureFront < 21 ||
+      sus.tirePressureFront < 20 ||
       sus.tirePressureFront > 26 ||
       sus.tirePressureRear < 18 ||
-      sus.tirePressureRear > 23)
+      sus.tirePressureRear > 24)
   ) {
+    const recPf = setup.drivetrain === '4wd' ? 23.0 : 23.5;
+    const recPr = setup.drivetrain === '4wd' ? 21.0 : 20.5;
     advice.push({
       id: 'tire-awd-drag-imbalance',
       severity: pDiff >= 8 ? 'critical' : 'warning',
       category: 'suspension',
-      title: 'Tekanan ban AWD drag timpang',
-      message: `Untuk AWD drag, tekanan ban depan ${sus.tirePressureFront.toFixed(1)} PSI vs belakang ${sus.tirePressureRear.toFixed(1)} PSI terlalu timpang (beda ${pDiff.toFixed(1)} PSI). Biar center diff nggak stres & launch lurus, ratakan ke 22–25 PSI depan & 19–22 PSI belakang.`,
+      title: `Tekanan ban ${dtLabel} drag timpang`,
+      message: `Untuk ${dtLabel} drag, tekanan ban depan ${sus.tirePressureFront.toFixed(1)} PSI vs belakang ${sus.tirePressureRear.toFixed(1)} PSI terlalu timpang (beda ${pDiff.toFixed(1)} PSI). Biar ${setup.drivetrain === '4wd' ? 'transfer case 4H & diff' : 'center diff'} nggak stres & launch lurus, ratakan ke ${setup.drivetrain === '4wd' ? '21–25 PSI depan & 19–23 PSI belakang' : '22–25 PSI depan & 19–22 PSI belakang'}.`,
       currentText: `${sus.tirePressureFront.toFixed(1)} / ${sus.tirePressureRear.toFixed(1)} PSI`,
-      targetText: '23.5 / 20.5 PSI',
+      targetText: `${recPf.toFixed(1)} / ${recPr.toFixed(1)} PSI`,
       fixLabel: 'Terapkan Saran Mekanik',
-      patch: { suspension: { tirePressureFront: 23.5, tirePressureRear: 20.5 } },
+      patch: { suspension: { tirePressureFront: recPf, tirePressureRear: recPr } },
     });
   } else {
     const pfIdeal = Number(
@@ -160,7 +164,7 @@ export function evaluateMechanicAdvice(
     ) {
       advice.push({
         id: 'tire-pressure-range',
-        severity: pDiff >= 12 && setup.drivetrain === 'awd' ? 'critical' : 'warning',
+        severity: pDiff >= 12 && isAllWheel ? 'critical' : 'warning',
         category: 'suspension',
         title: 'Tekanan ban meleset dari target',
         message: `Tekanan ban sekarang (${sus.tirePressureFront.toFixed(1)} PSI depan / ${sus.tirePressureRear.toFixed(1)} PSI belakang) kurang pas buat ${gText} ${setup.drivetrain.toUpperCase()}. Coba setel ke ${bands.tirePressureFront.idealMin}–${bands.tirePressureFront.idealMax} PSI depan & ${bands.tirePressureRear.idealMin}–${bands.tirePressureRear.idealMax} PSI belakang.`,

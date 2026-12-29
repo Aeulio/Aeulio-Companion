@@ -57,7 +57,13 @@ export const DRIVETRAIN_OPTIONS: {
     id: 'awd',
     label: 'AWD (All-Wheel Drive)',
     short: 'AWD',
-    desc: 'Traksi keempat roda. Tekanan ban depan & belakang harus seimbang biar diff aman.',
+    desc: 'Traksi 4 roda permanen (center diff). Tekanan ban depan & belakang harus seimbang.',
+  },
+  {
+    id: '4wd',
+    label: '4WD (Part-Time / Transfer Case)',
+    short: '4WD',
+    desc: 'Transfer case 2H / 4H / 4L + diff lock buat pikap, SUV, off-road, hauling, & drag 4H.',
   },
   {
     id: 'rwd',
@@ -170,14 +176,14 @@ export function getGoalTargetBands(
         heightFront: { min: -0.1, max: 0.15, idealMin: -0.02, idealMax: 0.02 },
         heightRear: { min: -0.1, max: 0.15, idealMin: -0.02, idealMax: 0.02 },
         tirePressureFront:
-          drivetrain === 'awd'
-            ? { min: 10, max: 50, idealMin: 22, idealMax: 25 }
+          drivetrain === 'awd' || drivetrain === '4wd'
+            ? { min: 10, max: 50, idealMin: drivetrain === '4wd' ? 21 : 22, idealMax: drivetrain === '4wd' ? 25 : 25 }
             : drivetrain === 'fwd'
               ? { min: 10, max: 50, idealMin: 16, idealMax: 21 }
               : { min: 10, max: 50, idealMin: 30, idealMax: 36 },
         tirePressureRear:
-          drivetrain === 'awd'
-            ? { min: 10, max: 50, idealMin: 19, idealMax: 22 }
+          drivetrain === 'awd' || drivetrain === '4wd'
+            ? { min: 10, max: 50, idealMin: drivetrain === '4wd' ? 19 : 19, idealMax: drivetrain === '4wd' ? 23 : 22 }
             : drivetrain === 'rwd'
               ? { min: 10, max: 50, idealMin: 14, idealMax: 19 }
               : { min: 10, max: 50, idealMin: 30, idealMax: 36 },

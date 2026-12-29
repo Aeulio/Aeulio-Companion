@@ -8,7 +8,9 @@ import {
   Copy,
   Download,
   FileCode,
+  FolderOpen,
   Gauge,
+  HardDriveDownload,
   Play,
   Radio,
   SlidersHorizontal,
@@ -28,6 +30,15 @@ import {
   WheelTelemetry,
 } from '../types/tuning';
 import { buildObdSnapshot, evaluateLiveAutoTune } from '../utils/obdAutoTuner';
+import {
+  InstallLuaResult,
+  NativeUdpStatus,
+  fetchNativeUdpStatus,
+  installBeamngLuaExtension,
+  isTauriRuntime,
+  listenNativeTelemetry,
+  openBeamngLuaFolder,
+} from '../utils/tauriBridge';
 import {
   createIdleTelemetryPacket,
   evaluateLiveTelemetryAlerts,
@@ -285,13 +296,18 @@ export function TelemetryTab({
   onToggleAutoTune,
   onAutoTuneEvent,
 }: TelemetryTabProps) {
+  const inDesktopApp = useMemo(() => isTauriRuntime(), []);
   const [obdTab, setObdTab] = useState<ObdSubTab>('overview');
   const [simulating, setSimulating] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
+  const [nativeActive, setNativeActive] = useState(false);
+  const [nativeStatus, setNativeStatus] = useState<NativeUdpStatus | null>(null);
+  const [luaInstallResult, setLuaInstallResult] = useState<InstallLuaResult | null>(null);
+  const [luaInstalling, setLuaInstalling] = useState(false);
   const [wsUrl, setWsUrl] = useState('ws://127.0.0.1:8765');
   const [wsError, setWsError] = useState<string | null>(null);
   const [copiedScript, setCopiedScript] = useState<GuideScriptTab | null>(null);
-  const [guideTab, setGuideTab] = useState<GuideScriptTab>('python');
+  const [guideTab, setGuideTab] = useState<GuideScriptTab>(() => (isTauriRuntime() ? 'lua' : 'python'));
   const [packet, setPacket] = useState<TelemetryPacket>(() =>
     createIdleTelemetryPacket(tune.transmission.redlineRpm)
   );
@@ -350,6 +366,62 @@ export function TelemetryTab({
 
     return () => window.clearInterval(id);
   }, [simulating]);
+
+  // Native Rust Dual-UDP Telemetry listener when running inside the Windows Tauri .exe
+  useEffect(() => {
+    if (!inDesktopApp) return;
+    let disposed = false;
+    let unlistenFn: (() => void) | null = null;
+
+    listenNativeTelemetry((payload) => {
+      if (disposed || simulating) return;
+      setNativeActive(true);
+      setPacket((prev) => {
+        const next = normalizeTelemetryPacket(
+          payload,
+          prev,
+          tuneRef.current.transmission.redlineRpm
+        );
+        runAutoTuneCheck(next);
+        return next;
+      });
+    }).then((fn) => {
+      if (disposed) {
+        fn?.();
+      } else {
+        unlistenFn = fn;
+      }
+    });
+
+    const pollId = window.setInterval(async () => {
+      const status = await fetchNativeUdpStatus();
+      if (!disposed && status) {
+        setNativeStatus(status);
+        const now = Date.now();
+        const recentlyAlive =
+          (status.lastOutgaugeMs > 0 && now - status.lastOutgaugeMs < 2500) ||
+          (status.lastExtendedMs > 0 && now - status.lastExtendedMs < 2500);
+        setNativeActive(recentlyAlive);
+      }
+    }, 1000);
+
+    fetchNativeUdpStatus().then((status) => {
+      if (!disposed && status) setNativeStatus(status);
+    });
+
+    return () => {
+      disposed = true;
+      window.clearInterval(pollId);
+      unlistenFn?.();
+    };
+  }, [inDesktopApp, simulating]);
+
+  const handleInstallLua = async () => {
+    setLuaInstalling(true);
+    const res = await installBeamngLuaExtension(BEAMNG_LUA_TELEMETRY_SCRIPT);
+    setLuaInstallResult(res);
+    setLuaInstalling(false);
+  };
 
   useEffect(() => {
     return () => {
@@ -438,12 +510,12 @@ export function TelemetryTab({
 
   const obd = useMemo(() => buildObdSnapshot(packet, setup, tune), [packet, setup, tune]);
   const liveAlerts = useMemo(
-    () => (simulating || wsConnected ? evaluateLiveTelemetryAlerts(packet, tune.engine.targetAfr) : []),
-    [packet, simulating, wsConnected, tune.engine.targetAfr]
+    () => (simulating || wsConnected || nativeActive ? evaluateLiveTelemetryAlerts(packet, tune.engine.targetAfr) : []),
+    [packet, simulating, wsConnected, nativeActive, tune.engine.targetAfr]
   );
 
   const shiftLightsPct = packet.rpm / Math.max(1000, packet.maxRpm);
-  const streamActive = simulating || wsConnected;
+  const streamActive = simulating || wsConnected || nativeActive;
   const afrVal = packet.afr;
   const targetAfr = tune.engine.targetAfr;
   const afrDelta = afrVal !== null && afrVal !== undefined ? afrVal - targetAfr : null;
@@ -505,68 +577,110 @@ export function TelemetryTab({
                 if (wsConnected) disconnectWs();
                 setSimulating((s) => !s);
               }}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border cursor-pointer ${
                 simulating
-                  ? 'bg-zinc-700 text-zinc-100 hover:bg-zinc-600'
-                  : 'bg-orange-500 text-[#18181b] hover:bg-orange-400'
+                  ? 'bg-orange-500/15 border-orange-500/60 text-orange-300'
+                  : 'bg-[#18181b] border-zinc-700 text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
               }`}
             >
               {simulating ? (
                 <>
                   <Square className="w-3.5 h-3.5" />
-                  Stop Demo
+                  Stop Uji
                 </>
               ) : (
                 <>
                   <Play className="w-3.5 h-3.5" />
-                  Simulasi Demo
+                  Uji Simulasi
                 </>
               )}
             </button>
           </div>
         </div>
 
-        {/* WS connection row */}
+        {/* Native Desktop UDP Listener bar (Windows .exe) OR Browser WebSocket Bridge bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-zinc-800">
-          <div className="flex items-center gap-2 flex-wrap">
-            <input
-              type="text"
-              aria-label="URL WebSocket bridge lokal"
-              value={wsUrl}
-              onChange={(e) => setWsUrl(e.target.value)}
-              className="w-48 h-8 px-2.5 rounded bg-[#18181b] border border-zinc-700 text-xs font-mono text-zinc-100 focus:border-orange-500 outline-none"
-            />
-            {wsConnected ? (
-              <button
-                type="button"
-                onClick={disconnectWs}
-                className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium rounded border border-red-500/70 text-red-300 hover:bg-red-500/15 cursor-pointer"
+          {inDesktopApp ? (
+            <div className="flex items-center gap-3 flex-wrap text-xs font-mono">
+              <span
+                className={`inline-flex items-center gap-1.5 ${
+                  nativeStatus?.listening4444 ? 'text-emerald-400' : 'text-zinc-400'
+                }`}
               >
-                <Unplug className="w-3.5 h-3.5" />
-                Putuskan
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={connectWs}
-                className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium rounded border border-zinc-600 text-zinc-200 hover:border-emerald-500 hover:text-emerald-300 cursor-pointer"
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    nativeStatus?.listening4444 ? 'bg-emerald-400' : 'bg-zinc-600'
+                  }`}
+                />
+                UDP 4444 OutGauge ({nativeStatus?.outgaugePackets ?? 0})
+              </span>
+              <span
+                className={`inline-flex items-center gap-1.5 ${
+                  nativeStatus?.listening4446 ? 'text-emerald-400' : 'text-zinc-400'
+                }`}
               >
-                <Radio className="w-3.5 h-3.5" />
-                Hubungkan Bridge
-              </button>
-            )}
-          </div>
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    nativeStatus?.listening4446 ? 'bg-emerald-400' : 'bg-zinc-600'
+                  }`}
+                />
+                UDP 4446 Lua ({nativeStatus?.extendedPackets ?? 0})
+              </span>
+              {(nativeStatus?.error4444 || nativeStatus?.error4446) && (
+                <span className="text-red-400 font-sans">
+                  {nativeStatus?.error4444 || nativeStatus?.error4446}
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 flex-wrap">
+              <input
+                type="text"
+                aria-label="URL WebSocket bridge lokal"
+                value={wsUrl}
+                onChange={(e) => setWsUrl(e.target.value)}
+                className="w-48 h-8 px-2.5 rounded bg-[#18181b] border border-zinc-700 text-xs font-mono text-zinc-100 focus:border-orange-500 outline-none"
+              />
+              {wsConnected ? (
+                <button
+                  type="button"
+                  onClick={disconnectWs}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium rounded border border-red-500/70 text-red-300 hover:bg-red-500/15 cursor-pointer"
+                >
+                  <Unplug className="w-3.5 h-3.5" />
+                  Putuskan
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={connectWs}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold rounded bg-orange-500 text-[#18181b] hover:bg-orange-400 cursor-pointer"
+                >
+                  <Radio className="w-3.5 h-3.5" />
+                  Hubungkan Bridge
+                </button>
+              )}
+            </div>
+          )}
 
           <span
             className={`text-[11px] font-mono font-semibold px-2.5 py-1 rounded-full border ${
-              wsConnected
+              wsConnected || nativeActive
                 ? 'border-emerald-500/60 text-emerald-300 bg-emerald-500/10'
                 : simulating
                   ? 'border-orange-500/60 text-orange-300 bg-orange-500/10'
-                  : 'border-zinc-700 text-zinc-400'
+                  : inDesktopApp
+                    ? 'border-sky-500/50 text-sky-300 bg-sky-500/10'
+                    : 'border-zinc-700 text-zinc-400'
             }`}
           >
-            {wsConnected ? 'CONNECTED' : simulating ? 'DEMO ACTIVE' : 'OFFLINE'}
+            {wsConnected || nativeActive
+              ? 'LIVE'
+              : simulating
+                ? 'SIMULASI'
+                : inDesktopApp
+                  ? 'LISTENING'
+                  : 'STANDBY'}
           </span>
         </div>
 
@@ -943,7 +1057,7 @@ export function TelemetryTab({
               </div>
             ) : (
               <div className="bg-[#121215] border border-dashed border-zinc-700 rounded p-6 text-center text-xs text-zinc-400">
-                Data suspensi belum diterima. Klik <strong className="text-zinc-200">Simulasi Demo</strong> atau pasang <code className="font-mono text-orange-300">rls_telemetry_sender.lua</code> di bawah.
+                Data suspensi belum diterima dari BeamNG. Pasang ekstensi <code className="font-mono text-orange-300">rls_telemetry_sender.lua</code> di bawah (1-klik di aplikasi Windows) atau tekan <strong className="text-zinc-200">Uji Simulasi</strong> untuk mengecek tampilan.
               </div>
             )}
           </section>
@@ -1110,32 +1224,23 @@ export function TelemetryTab({
         </div>
       )}
 
-      {/* Dual-UDP Setup Guide & Downloads */}
+      {/* Dual-UDP Setup Guide & 1-Click Lua Installer */}
       <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-display font-semibold text-base text-zinc-100">
-              Panduan Dual-UDP (OutGauge + Ekstensi Lua BeamNG)
+              {inDesktopApp
+                ? 'Koneksi BeamNG Langsung (Tanpa Python)'
+                : 'Panduan Dual-UDP (OutGauge + Ekstensi Lua BeamNG)'}
             </h3>
             <p className="text-xs text-zinc-400 mt-0.5 max-w-2xl">
-              Aktifkan OutGauge (port 4444) dan taruh ekstensi Lua ringan (port 4446) agar OBD Scanner & Auto-Tune Live bisa membaca suspensi, AFR, timing, diff & beban mesin langsung dari BeamNG.
+              {inDesktopApp
+                ? 'Aplikasi Windows v1.0 ini sudah punya penerima UDP bawaan di port 4444 (OutGauge) & 4446 (Lua Extended). Cukup aktifkan OutGauge di BeamNG dan klik pasang ekstensi Lua di bawah.'
+                : 'Aktifkan OutGauge (port 4444) dan taruh ekstensi Lua ringan (port 4446) agar OBD Scanner & Auto-Tune Live bisa membaca data langsung dari BeamNG. Di versi Windows (.exe) v1.0, penerima UDP sudah tertanam tanpa perlu Python.'}
             </p>
           </div>
 
           <div className="inline-flex rounded bg-[#121215] border border-zinc-700 p-0.5">
-            <button
-              type="button"
-              aria-pressed={guideTab === 'python'}
-              onClick={() => setGuideTab('python')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded cursor-pointer ${
-                guideTab === 'python'
-                  ? 'bg-orange-500 text-[#18181b] font-semibold'
-                  : 'text-zinc-300 hover:text-zinc-100'
-              }`}
-            >
-              <Code2 className="w-3.5 h-3.5" />
-              Bridge Python
-            </button>
             <button
               type="button"
               aria-pressed={guideTab === 'lua'}
@@ -1149,8 +1254,62 @@ export function TelemetryTab({
               <FileCode className="w-3.5 h-3.5" />
               Ekstensi Lua
             </button>
+            <button
+              type="button"
+              aria-pressed={guideTab === 'python'}
+              onClick={() => setGuideTab('python')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded cursor-pointer ${
+                guideTab === 'python'
+                  ? 'bg-orange-500 text-[#18181b] font-semibold'
+                  : 'text-zinc-300 hover:text-zinc-100'
+              }`}
+            >
+              <Code2 className="w-3.5 h-3.5" />
+              {inDesktopApp ? 'Bridge Cadangan (Web)' : 'Bridge Python'}
+            </button>
           </div>
         </div>
+
+        {inDesktopApp && (
+          <div className="rounded-md bg-[#121215] border border-emerald-500/40 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="text-xs font-semibold text-emerald-300">
+                Pasang otomatis ke folder user BeamNG.drive
+              </div>
+              <p className="text-[11px] text-zinc-400">
+                Menaruh <code className="font-mono text-zinc-200">rls_telemetry_sender.lua</code> ke <code className="font-mono text-zinc-300">lua\vehicle\extensions\auto\</code> secara otomatis.
+              </p>
+              {luaInstallResult && (
+                <p
+                  className={`text-[11px] font-medium pt-1 ${
+                    luaInstallResult.ok ? 'text-emerald-400' : 'text-amber-400'
+                  }`}
+                >
+                  {luaInstallResult.message}
+                </p>
+              )}
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={openBeamngLuaFolder}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-600 text-zinc-200 hover:border-zinc-400 cursor-pointer"
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                Buka Folder
+              </button>
+              <button
+                type="button"
+                disabled={luaInstalling}
+                onClick={handleInstallLua}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded bg-emerald-500 text-[#18181b] hover:bg-emerald-400 disabled:opacity-60 cursor-pointer"
+              >
+                <HardDriveDownload className="w-3.5 h-3.5" />
+                {luaInstalling ? 'Memasang...' : 'Pasang Ekstensi Lua (1-Klik)'}
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-end gap-2">
           <button

@@ -5,7 +5,7 @@ export type AspirationType =
   | 'diesel'
   | 'ev';
 
-export type DrivetrainType = 'awd' | 'rwd' | 'fwd';
+export type DrivetrainType = 'awd' | 'rwd' | 'fwd' | '4wd';
 
 export type BuildGoalType =
   | 'drag'

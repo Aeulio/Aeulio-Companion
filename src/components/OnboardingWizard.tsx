@@ -274,7 +274,7 @@ export function OnboardingWizard({
                 Drivetrain menentukan aturan keseimbangan tekanan ban, distribusi spring, serta saran traksi saat launch.
               </p>
 
-              <div className="grid md:grid-cols-3 gap-4 mt-6">
+              <div className="grid md:grid-cols-2 gap-4 mt-6">
                 {DRIVETRAIN_OPTIONS.map((opt) => {
                   const active = drivetrain === opt.id;
                   return (
