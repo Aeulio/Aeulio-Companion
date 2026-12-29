@@ -324,9 +324,10 @@ fn open_beamng_lua_folder() -> bool {
     false
 }
 
-const GITHUB_REPO: &str = "Aeulio/Companion-BeamNG";
-const GITHUB_RELEASES_URL: &str = "https://github.com/Aeulio/Companion-BeamNG/releases";
-const GITHUB_LATEST_API: &str = "https://api.github.com/repos/Aeulio/Companion-BeamNG/releases/latest";
+const GITHUB_REPO: &str = "Aeulio/Aeulio-Companion";
+const ALLOWED_GITHUB_REPOS: [&str; 2] = ["Aeulio/Aeulio-Companion", "Aeulio/Companion-BeamNG"];
+const GITHUB_RELEASES_URL: &str = "https://github.com/Aeulio/Aeulio-Companion/releases";
+const GITHUB_LATEST_API: &str = "https://api.github.com/repos/Aeulio/Aeulio-Companion/releases/latest";
 
 #[derive(Serialize)]
 struct UpdateCheckResult {
@@ -521,12 +522,26 @@ fn extract_semver_from_str(s: &str) -> Option<String> {
 
 fn is_allowed_github_url(url: &str) -> bool {
     let lower = url.to_ascii_lowercase();
-    if lower.chars().any(|c| c.is_whitespace() || c == '"' || c == '\'' || c.is_control()) {
+    if lower.is_empty()
+        || lower
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '\\') || c.is_control())
+    {
         return false;
     }
-    let repo_prefix = format!("https://github.com/{}", GITHUB_REPO.to_ascii_lowercase());
-    let api_prefix = format!("https://api.github.com/repos/{}", GITHUB_REPO.to_ascii_lowercase());
-    lower.starts_with(&repo_prefix) || lower.starts_with(&api_prefix)
+    for repo in ALLOWED_GITHUB_REPOS {
+        let r = repo.to_ascii_lowercase();
+        let web_base = format!("https://github.com/{}", r);
+        let api_base = format!("https://api.github.com/repos/{}", r);
+        if lower == web_base
+            || lower.starts_with(&format!("{}/", web_base))
+            || lower == api_base
+            || lower.starts_with(&format!("{}/", api_base))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn sanitize_installer_filename(name: &str) -> Option<String> {
@@ -610,7 +625,7 @@ if ($env:RLS_GH_TOKEN) {
   $headers['Authorization'] = "Bearer $($env:RLS_GH_TOKEN)"
 }
 try {
-  $resp = Invoke-WebRequest -UseBasicParsing -Uri $env:RLS_GH_URL -Headers $headers -TimeoutSec 20
+  $resp = Invoke-WebRequest -UseBasicParsing -MaximumRedirection 10 -Uri $env:RLS_GH_URL -Headers $headers -TimeoutSec 20
   Write-Output "STATUS:$($resp.StatusCode)"
   Write-Output $resp.Content
 } catch {
@@ -673,7 +688,10 @@ if ($env:RLS_GH_ACCEPT) {
 if ($env:RLS_GH_TOKEN) {
   $headers['Authorization'] = "Bearer $($env:RLS_GH_TOKEN)"
 }
-Invoke-WebRequest -UseBasicParsing -Uri $env:RLS_GH_URL -Headers $headers -OutFile $env:RLS_OUT_FILE -TimeoutSec 180
+if (Test-Path $env:RLS_OUT_FILE) {
+  Remove-Item $env:RLS_OUT_FILE -Force -ErrorAction SilentlyContinue
+}
+Invoke-WebRequest -UseBasicParsing -MaximumRedirection 10 -Uri $env:RLS_GH_URL -Headers $headers -OutFile $env:RLS_OUT_FILE -TimeoutSec 180
 "#;
     let mut cmd = std::process::Command::new("powershell");
     cmd.args(["-NoProfile", "-NonInteractive", "-Command", script])

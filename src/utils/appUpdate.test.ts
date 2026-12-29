@@ -4,6 +4,7 @@ import {
   compareSemver,
   evaluateUpdateAvailability,
   extractInstallerAsset,
+  isAllowedGithubUrl,
   parseReleaseMeta,
   stripReleaseMeta,
 } from './appUpdate';
@@ -81,16 +82,16 @@ test('extractInstallerAsset memprioritaskan setup .exe, lalu .exe, lalu .msi', (
   const mixed = [
     {
       name: 'version.json',
-      browser_download_url: 'https://github.com/Aeulio/Companion-BeamNG/releases/download/latest/version.json',
+      browser_download_url: 'https://github.com/Aeulio/Aeulio-Companion/releases/download/latest/version.json',
     },
     {
       name: 'BeamNG-RLS_1.1.0_x64_en-US.msi',
-      browser_download_url: 'https://github.com/Aeulio/Companion-BeamNG/releases/download/latest/BeamNG-RLS_1.1.0_x64_en-US.msi',
+      browser_download_url: 'https://github.com/Aeulio/Aeulio-Companion/releases/download/latest/BeamNG-RLS_1.1.0_x64_en-US.msi',
     },
     {
       name: 'BeamNG-RLS_1.1.0_x64-setup.exe',
-      browser_download_url: 'https://github.com/Aeulio/Companion-BeamNG/releases/download/latest/BeamNG-RLS_1.1.0_x64-setup.exe',
-      url: 'https://api.github.com/repos/Aeulio/Companion-BeamNG/releases/assets/123',
+      browser_download_url: 'https://github.com/Aeulio/Aeulio-Companion/releases/download/latest/BeamNG-RLS_1.1.0_x64-setup.exe',
+      url: 'https://api.github.com/repos/Aeulio/Aeulio-Companion/releases/assets/123',
     },
   ];
   const picked = extractInstallerAsset(mixed);
@@ -98,15 +99,40 @@ test('extractInstallerAsset memprioritaskan setup .exe, lalu .exe, lalu .msi', (
   assert.equal(picked.name, 'BeamNG-RLS_1.1.0_x64-setup.exe');
   assert.equal(
     picked.apiUrl,
-    'https://api.github.com/repos/Aeulio/Companion-BeamNG/releases/assets/123'
+    'https://api.github.com/repos/Aeulio/Aeulio-Companion/releases/assets/123'
   );
 
   const msiOnly = [
     {
       name: 'app.msi',
-      browser_download_url: 'https://github.com/Aeulio/Companion-BeamNG/releases/download/latest/app.msi',
+      browser_download_url: 'https://github.com/Aeulio/Aeulio-Companion/releases/download/latest/app.msi',
     },
   ];
   assert.equal(extractInstallerAsset(msiOnly)?.name, 'app.msi');
   assert.equal(extractInstallerAsset([]), null);
+});
+
+test('isAllowedGithubUrl mengizinkan repo resmi & alias lama, menolak URL asing/mirip', () => {
+  assert.equal(
+    isAllowedGithubUrl(
+      'https://github.com/Aeulio/Aeulio-Companion/releases/download/latest/BeamNG.RLS.Mechanic.Companion_1.1.2_x64-setup.exe'
+    ),
+    true
+  );
+  assert.equal(
+    isAllowedGithubUrl('https://api.github.com/repos/Aeulio/Aeulio-Companion/releases/assets/966429195'),
+    true
+  );
+  assert.equal(
+    isAllowedGithubUrl('https://github.com/Aeulio/Companion-BeamNG/releases/tag/latest'),
+    true
+  );
+  assert.equal(
+    isAllowedGithubUrl('https://github.com/Aeulio/Aeulio-Companion-evil/releases/download/latest/app.exe'),
+    false
+  );
+  assert.equal(
+    isAllowedGithubUrl('https://evil.com/Aeulio/Aeulio-Companion/app.exe'),
+    false
+  );
 });

@@ -1,7 +1,30 @@
-export const APP_VERSION = '1.1.2';
-export const GITHUB_REPO = 'Aeulio/Companion-BeamNG';
+export const APP_VERSION = '1.1.3';
+export const GITHUB_REPO = 'Aeulio/Aeulio-Companion';
+export const ALLOWED_GITHUB_REPOS = [
+  'Aeulio/Aeulio-Companion',
+  'Aeulio/Companion-BeamNG',
+] as const;
 export const GITHUB_RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases`;
 export const GITHUB_LATEST_RELEASE_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
+
+export function isAllowedGithubUrl(url: string): boolean {
+  if (!url || /[\s"'`\\\r\n\t]/.test(url)) return false;
+  const lower = url.toLowerCase();
+  for (const repo of ALLOWED_GITHUB_REPOS) {
+    const r = repo.toLowerCase();
+    const webBase = `https://github.com/${r}`;
+    const apiBase = `https://api.github.com/repos/${r}`;
+    if (
+      lower === webBase ||
+      lower.startsWith(`${webBase}/`) ||
+      lower === apiBase ||
+      lower.startsWith(`${apiBase}/`)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 const safeEnv: Record<string, string | undefined> =
   typeof import.meta !== 'undefined' &&
