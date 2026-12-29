@@ -11,10 +11,8 @@ import {
   FolderOpen,
   Gauge,
   HardDriveDownload,
-  Play,
   Radio,
   SlidersHorizontal,
-  Square,
   Unplug,
   Zap,
 } from 'lucide-react';
@@ -42,7 +40,6 @@ import {
 import {
   createIdleTelemetryPacket,
   evaluateLiveTelemetryAlerts,
-  generateDemoTelemetryPacket,
   normalizeTelemetryPacket,
 } from '../utils/telemetryAnalyzer';
 
@@ -298,7 +295,6 @@ export function TelemetryTab({
 }: TelemetryTabProps) {
   const inDesktopApp = useMemo(() => isTauriRuntime(), []);
   const [obdTab, setObdTab] = useState<ObdSubTab>('overview');
-  const [simulating, setSimulating] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
   const [nativeActive, setNativeActive] = useState(false);
   const [nativeStatus, setNativeStatus] = useState<NativeUdpStatus | null>(null);
@@ -313,7 +309,6 @@ export function TelemetryTab({
   );
 
   const wsRef = useRef<WebSocket | null>(null);
-  const simTickRef = useRef(0);
   const autoTuneCooldownRef = useRef<Record<string, number>>({});
   const tuneRef = useRef(tune);
   const setupRef = useRef(setup);
@@ -350,23 +345,6 @@ export function TelemetryTab({
     }
   };
 
-  // Demo simulation loop
-  useEffect(() => {
-    if (!simulating) return;
-    const id = window.setInterval(() => {
-      simTickRef.current += 0.1;
-      const next = generateDemoTelemetryPacket(
-        simTickRef.current,
-        tuneRef.current.transmission.redlineRpm,
-        tuneRef.current.engine.targetAfr
-      );
-      setPacket(next);
-      runAutoTuneCheck(next);
-    }, 100);
-
-    return () => window.clearInterval(id);
-  }, [simulating]);
-
   // Native Rust Dual-UDP Telemetry listener when running inside the Windows Tauri .exe
   useEffect(() => {
     if (!inDesktopApp) return;
@@ -374,7 +352,7 @@ export function TelemetryTab({
     let unlistenFn: (() => void) | null = null;
 
     listenNativeTelemetry((payload) => {
-      if (disposed || simulating) return;
+      if (disposed) return;
       setNativeActive(true);
       setPacket((prev) => {
         const next = normalizeTelemetryPacket(
@@ -414,7 +392,7 @@ export function TelemetryTab({
       window.clearInterval(pollId);
       unlistenFn?.();
     };
-  }, [inDesktopApp, simulating]);
+  }, [inDesktopApp]);
 
   const handleInstallLua = async () => {
     setLuaInstalling(true);
@@ -430,7 +408,6 @@ export function TelemetryTab({
   }, []);
 
   const connectWs = () => {
-    setSimulating(false);
     setWsError(null);
     try {
       const ws = new WebSocket(wsUrl);
@@ -510,12 +487,11 @@ export function TelemetryTab({
 
   const obd = useMemo(() => buildObdSnapshot(packet, setup, tune), [packet, setup, tune]);
   const liveAlerts = useMemo(
-    () => (simulating || wsConnected || nativeActive ? evaluateLiveTelemetryAlerts(packet, tune.engine.targetAfr) : []),
-    [packet, simulating, wsConnected, nativeActive, tune.engine.targetAfr]
+    () => (wsConnected || nativeActive ? evaluateLiveTelemetryAlerts(packet, tune.engine.targetAfr) : []),
+    [packet, wsConnected, nativeActive, tune.engine.targetAfr]
   );
 
   const shiftLightsPct = packet.rpm / Math.max(1000, packet.maxRpm);
-  const streamActive = simulating || wsConnected || nativeActive;
   const afrVal = packet.afr;
   const targetAfr = tune.engine.targetAfr;
   const afrDelta = afrVal !== null && afrVal !== undefined ? afrVal - targetAfr : null;
@@ -542,7 +518,7 @@ export function TelemetryTab({
           <div>
             <span
               className={`text-[10px] font-mono font-semibold tracking-wider uppercase block ${
-                wsConnected ? 'text-emerald-400' : simulating ? 'text-orange-400' : 'text-zinc-500'
+                wsConnected || nativeActive ? 'text-emerald-400' : 'text-zinc-500'
               }`}
             >
               {obd.isConnected ? 'CONNECTED VEHICLE' : 'OBD SCANNER · STANDBY'}
@@ -569,31 +545,6 @@ export function TelemetryTab({
             >
               <Zap className="w-3.5 h-3.5" />
               Auto-Tune: {autoTuneEnabled ? 'ON' : 'OFF'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (wsConnected) disconnectWs();
-                setSimulating((s) => !s);
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border cursor-pointer ${
-                simulating
-                  ? 'bg-orange-500/15 border-orange-500/60 text-orange-300'
-                  : 'bg-[#18181b] border-zinc-700 text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
-              }`}
-            >
-              {simulating ? (
-                <>
-                  <Square className="w-3.5 h-3.5" />
-                  Stop Uji
-                </>
-              ) : (
-                <>
-                  <Play className="w-3.5 h-3.5" />
-                  Uji Simulasi
-                </>
-              )}
             </button>
           </div>
         </div>
@@ -667,20 +618,16 @@ export function TelemetryTab({
             className={`text-[11px] font-mono font-semibold px-2.5 py-1 rounded-full border ${
               wsConnected || nativeActive
                 ? 'border-emerald-500/60 text-emerald-300 bg-emerald-500/10'
-                : simulating
-                  ? 'border-orange-500/60 text-orange-300 bg-orange-500/10'
-                  : inDesktopApp
-                    ? 'border-sky-500/50 text-sky-300 bg-sky-500/10'
-                    : 'border-zinc-700 text-zinc-400'
+                : inDesktopApp
+                  ? 'border-sky-500/50 text-sky-300 bg-sky-500/10'
+                  : 'border-zinc-700 text-zinc-400'
             }`}
           >
             {wsConnected || nativeActive
               ? 'LIVE'
-              : simulating
-                ? 'SIMULASI'
-                : inDesktopApp
-                  ? 'LISTENING'
-                  : 'STANDBY'}
+              : inDesktopApp
+                ? 'LISTENING'
+                : 'STANDBY'}
           </span>
         </div>
 
@@ -1057,7 +1004,7 @@ export function TelemetryTab({
               </div>
             ) : (
               <div className="bg-[#121215] border border-dashed border-zinc-700 rounded p-6 text-center text-xs text-zinc-400">
-                Data suspensi belum diterima dari BeamNG. Pasang ekstensi <code className="font-mono text-orange-300">rls_telemetry_sender.lua</code> di bawah (1-klik di aplikasi Windows) atau tekan <strong className="text-zinc-200">Uji Simulasi</strong> untuk mengecek tampilan.
+                Data suspensi belum diterima dari BeamNG. Pasang ekstensi <code className="font-mono text-orange-300">rls_telemetry_sender.lua</code> di bawah (1-klik di aplikasi Windows), lalu jalankan mobil di BeamNG untuk melihat bacaan suspensi 4 roda secara langsung.
               </div>
             )}
           </section>
@@ -1235,8 +1182,8 @@ export function TelemetryTab({
             </h3>
             <p className="text-xs text-zinc-400 mt-0.5 max-w-2xl">
               {inDesktopApp
-                ? 'Aplikasi Windows v1.0 ini sudah punya penerima UDP bawaan di port 4444 (OutGauge) & 4446 (Lua Extended). Cukup aktifkan OutGauge di BeamNG dan klik pasang ekstensi Lua di bawah.'
-                : 'Aktifkan OutGauge (port 4444) dan taruh ekstensi Lua ringan (port 4446) agar OBD Scanner & Auto-Tune Live bisa membaca data langsung dari BeamNG. Di versi Windows (.exe) v1.0, penerima UDP sudah tertanam tanpa perlu Python.'}
+                ? 'Aplikasi Windows v1.1 ini sudah punya penerima UDP bawaan di port 4444 (OutGauge) & 4446 (Lua Extended). Cukup aktifkan OutGauge di BeamNG dan klik pasang ekstensi Lua di bawah.'
+                : 'Aktifkan OutGauge (port 4444) dan taruh ekstensi Lua ringan (port 4446) agar OBD Scanner & Auto-Tune Live bisa membaca data langsung dari BeamNG. Di versi Windows (.exe) v1.1, penerima UDP sudah tertanam tanpa perlu Python.'}
             </p>
           </div>
 

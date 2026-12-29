@@ -499,7 +499,7 @@ export function OnboardingWizard({
                     Live UDP Telemetry
                   </span>
                   <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
-                    Langsung buka tab monitor OutGauge (lengkap dengan mode simulasi demo offline).
+                    Langsung buka tab monitor OBD Scanner & Auto-Tune Live via UDP BeamNG.
                   </p>
                 </button>
               </div>

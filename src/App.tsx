@@ -6,6 +6,7 @@ import {
   Flame,
   Gauge,
   Radio,
+  RefreshCw,
   RotateCcw,
   Settings2,
   SlidersHorizontal,
@@ -23,6 +24,7 @@ import { SuspensionTab } from './components/SuspensionTab';
 import { TelemetryTab } from './components/TelemetryTab';
 import { TransmissionTab } from './components/TransmissionTab';
 import { TroubleshooterTab } from './components/TroubleshooterTab';
+import { UpdateModal } from './components/UpdateModal';
 import {
   ASPIRATION_OPTIONS,
   GOAL_OPTIONS,
@@ -43,6 +45,7 @@ import { createDefaultDragLab } from './utils/dragBenchmark';
 import { getGoalLabTabLabel } from './utils/goalBenchmark';
 import { evaluateMechanicAdvice } from './utils/mechanicEngine';
 import { applyTuningPatch, hydrateTuningState } from './utils/tuningMerge';
+import { APP_VERSION } from './utils/appUpdate';
 
 const STORAGE_KEY = 'beamng_rls_mechanic_companion_v1';
 
@@ -120,6 +123,7 @@ export default function App() {
         : 'suspension'
   );
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [autoTuneEnabled, setAutoTuneEnabled] = useState(true);
   const [autoTuneLogs, setAutoTuneLogs] = useState<AutoTuneEvent[]>([]);
@@ -279,7 +283,7 @@ export default function App() {
             <span className="sm:hidden">BeamNG RLS</span>
           </span>
           <span className="hidden md:inline-block font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-zinc-400 whitespace-nowrap">
-            v1.0
+            v{APP_VERSION.split('.').slice(0, 2).join('.')}
           </span>
         </div>
 
@@ -301,6 +305,16 @@ export default function App() {
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <PWAInstallButton />
+          <button
+            type="button"
+            onClick={() => setShowUpdateModal(true)}
+            aria-label="Cek update dari GitHub"
+            title="Cek update dari GitHub"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded border border-zinc-700 text-zinc-200 hover:border-emerald-500 hover:text-emerald-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Update</span>
+          </button>
           <button
             type="button"
             onClick={() => setShowImportModal(true)}
@@ -549,6 +563,10 @@ export default function App() {
           onClose={() => setShowImportModal(false)}
           onApply={handlePcImportApply}
         />
+      )}
+
+      {showUpdateModal && (
+        <UpdateModal onClose={() => setShowUpdateModal(false)} />
       )}
 
       {toast && (

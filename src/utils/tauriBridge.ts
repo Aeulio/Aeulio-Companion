@@ -1,3 +1,11 @@
+import {
+  APP_VERSION,
+  GITHUB_RELEASES_URL,
+  InstallUpdateResult,
+  UpdateCheckResult,
+  checkGithubUpdateWeb,
+} from './appUpdate';
+
 export interface NativeUdpStatus {
   listening4444: boolean;
   listening4446: boolean;
@@ -68,6 +76,76 @@ export async function openBeamngLuaFolder(): Promise<boolean> {
   try {
     const { invoke } = await import('@tauri-apps/api/core');
     return await invoke<boolean>('open_beamng_lua_folder');
+  } catch {
+    return false;
+  }
+}
+
+export async function checkGithubUpdate(
+  currentVersion = APP_VERSION
+): Promise<UpdateCheckResult> {
+  if (!isTauriRuntime()) {
+    return checkGithubUpdateWeb(currentVersion);
+  }
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<UpdateCheckResult>('check_github_update', {
+      currentVersion,
+    });
+  } catch (err) {
+    return {
+      status: 'error',
+      currentVersion,
+      releasePageUrl: GITHUB_RELEASES_URL,
+      message: `Gagal mengecek update: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
+export async function downloadAndInstallUpdate(
+  assetUrl: string,
+  assetApiUrl: string | null | undefined,
+  fileName: string
+): Promise<InstallUpdateResult> {
+  if (!isTauriRuntime()) {
+    return {
+      ok: false,
+      message: 'Instalasi otomatis hanya tersedia di aplikasi Windows (.exe).',
+    };
+  }
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<InstallUpdateResult>('download_and_install_update', {
+      assetUrl,
+      assetApiUrl: assetApiUrl ?? null,
+      fileName,
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      message: `Gagal mengunduh update: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
+export async function openExternalUrl(url: string): Promise<boolean> {
+  if (isTauriRuntime()) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      return await invoke<boolean>('open_external_url', { url });
+    } catch {
+      return false;
+    }
+  }
+  try {
+    const a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    return true;
   } catch {
     return false;
   }

@@ -324,6 +324,550 @@ fn open_beamng_lua_folder() -> bool {
     false
 }
 
+const GITHUB_REPO: &str = "Aeulio/Companion-BeamNG";
+const GITHUB_RELEASES_URL: &str = "https://github.com/Aeulio/Companion-BeamNG/releases";
+const GITHUB_LATEST_API: &str = "https://api.github.com/repos/Aeulio/Companion-BeamNG/releases/latest";
+
+#[derive(Serialize)]
+struct UpdateCheckResult {
+    status: String,
+    #[serde(rename = "currentVersion")]
+    current_version: String,
+    #[serde(rename = "latestVersion")]
+    latest_version: Option<String>,
+    #[serde(rename = "releaseName")]
+    release_name: Option<String>,
+    #[serde(rename = "releaseNotes")]
+    release_notes: Option<String>,
+    #[serde(rename = "publishedAt")]
+    published_at: Option<String>,
+    #[serde(rename = "assetName")]
+    asset_name: Option<String>,
+    #[serde(rename = "assetUrl")]
+    asset_url: Option<String>,
+    #[serde(rename = "assetApiUrl")]
+    asset_api_url: Option<String>,
+    #[serde(rename = "releasePageUrl")]
+    release_page_url: Option<String>,
+    #[serde(rename = "commitSha")]
+    commit_sha: Option<String>,
+    #[serde(rename = "usedGhAuth")]
+    used_gh_auth: bool,
+    message: String,
+}
+
+#[derive(Serialize)]
+struct InstallUpdateResult {
+    ok: bool,
+    message: String,
+}
+
+fn parse_semver(v: &str) -> [u64; 3] {
+    let cleaned = v.trim().trim_start_matches(|c| c == 'v' || c == 'V');
+    let core = cleaned.split('-').next().unwrap_or(cleaned);
+    let mut parts = [0u64; 3];
+    for (i, seg) in core.split('.').take(3).enumerate() {
+        parts[i] = seg.parse::<u64>().unwrap_or(0);
+    }
+    parts
+}
+
+fn is_newer_semver(current: &str, candidate: &str) -> bool {
+    parse_semver(candidate) > parse_semver(current)
+}
+
+fn extract_semver_from_str(s: &str) -> Option<String> {
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let start = i;
+            let mut dots = 0;
+            let mut valid = true;
+            while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
+                if bytes[i] == b'.' {
+                    dots += 1;
+                    if i == start || bytes[i - 1] == b'.' {
+                        valid = false;
+                        break;
+                    }
+                }
+                i += 1;
+            }
+            if valid && dots == 2 && i > start && bytes[i - 1] != b'.' {
+                return Some(s[start..i].to_string());
+            }
+        } else {
+            i += 1;
+        }
+    }
+    None
+}
+
+fn is_allowed_github_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    if lower.chars().any(|c| c.is_whitespace() || c == '"' || c == '\'' || c.is_control()) {
+        return false;
+    }
+    let repo_prefix = format!("https://github.com/{}", GITHUB_REPO.to_ascii_lowercase());
+    let api_prefix = format!("https://api.github.com/repos/{}", GITHUB_REPO.to_ascii_lowercase());
+    lower.starts_with(&repo_prefix) || lower.starts_with(&api_prefix)
+}
+
+fn sanitize_installer_filename(name: &str) -> Option<String> {
+    let cleaned: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        .collect();
+    if cleaned.is_empty() || cleaned.contains("..") {
+        return None;
+    }
+    let lower = cleaned.to_ascii_lowercase();
+    if lower.ends_with(".exe") || lower.ends_with(".msi") {
+        Some(cleaned)
+    } else {
+        None
+    }
+}
+
+fn pick_installer_asset(assets: &[Value]) -> Option<(String, String, String)> {
+    let pick_matching = |predicate: &dyn Fn(&str) -> bool| -> Option<(String, String, String)> {
+        for asset in assets {
+            let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let lower = name.to_ascii_lowercase();
+            if predicate(&lower) {
+                if let Some(browser_url) = asset.get("browser_download_url").and_then(|v| v.as_str()) {
+                    let api_url = asset
+                        .get("url")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(browser_url);
+                    return Some((name.to_string(), browser_url.to_string(), api_url.to_string()));
+                }
+            }
+        }
+        None
+    };
+
+    pick_matching(&|n| n.contains("setup") && n.ends_with(".exe"))
+        .or_else(|| pick_matching(&|n| n.ends_with(".exe")))
+        .or_else(|| pick_matching(&|n| n.ends_with(".msi")))
+}
+
+#[cfg(target_os = "windows")]
+fn try_get_gh_token() -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let output = std::process::Command::new("gh")
+        .args(["auth", "token"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let token = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if token.is_empty() {
+        None
+    } else {
+        Some(token)
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn try_get_gh_token() -> Option<String> {
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn fetch_github_json(url: &str, token: Option<&str>) -> Result<(u16, String), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let script = r#"
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$headers = @{
+  'Accept' = 'application/vnd.github+json'
+  'User-Agent' = 'BeamNG-RLS-Mechanic-Companion'
+}
+if ($env:RLS_GH_TOKEN) {
+  $headers['Authorization'] = "Bearer $($env:RLS_GH_TOKEN)"
+}
+try {
+  $resp = Invoke-WebRequest -UseBasicParsing -Uri $env:RLS_GH_URL -Headers $headers -TimeoutSec 20
+  Write-Output "STATUS:$($resp.StatusCode)"
+  Write-Output $resp.Content
+} catch {
+  $code = 0
+  if ($_.Exception.Response -and $_.Exception.Response.StatusCode) {
+    $code = [int]$_.Exception.Response.StatusCode
+  }
+  Write-Output "STATUS:$code"
+  Write-Output $_.Exception.Message
+}
+"#;
+    let mut cmd = std::process::Command::new("powershell");
+    cmd.args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .env("RLS_GH_URL", url)
+        .creation_flags(CREATE_NO_WINDOW);
+    if let Some(tok) = token {
+        cmd.env("RLS_GH_TOKEN", tok);
+    } else {
+        cmd.env_remove("RLS_GH_TOKEN");
+    }
+
+    let output = cmd.output().map_err(|e| format!("PowerShell gagal dijalankan: {}", e))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    let mut lines = stdout.splitn(2, '\n');
+    let first = lines.next().unwrap_or("").trim();
+    let body = lines.next().unwrap_or("").trim().to_string();
+
+    if let Some(code_str) = first.strip_prefix("STATUS:") {
+        let code = code_str.trim().parse::<u16>().unwrap_or(0);
+        Ok((code, body))
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        Err(if stderr.is_empty() {
+            "Respons tidak valid saat mengecek GitHub.".to_string()
+        } else {
+            stderr
+        })
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn fetch_github_json(_url: &str, _token: Option<&str>) -> Result<(u16, String), String> {
+    Err("Fitur cek update native hanya tersedia di Windows.".to_string())
+}
+
+#[cfg(target_os = "windows")]
+fn download_file_ps(url: &str, dest: &Path, token: Option<&str>, octet_stream: bool) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let script = r#"
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$headers = @{
+  'User-Agent' = 'BeamNG-RLS-Mechanic-Companion'
+}
+if ($env:RLS_GH_ACCEPT) {
+  $headers['Accept'] = $env:RLS_GH_ACCEPT
+}
+if ($env:RLS_GH_TOKEN) {
+  $headers['Authorization'] = "Bearer $($env:RLS_GH_TOKEN)"
+}
+Invoke-WebRequest -UseBasicParsing -Uri $env:RLS_GH_URL -Headers $headers -OutFile $env:RLS_OUT_FILE -TimeoutSec 180
+"#;
+    let mut cmd = std::process::Command::new("powershell");
+    cmd.args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .env("RLS_GH_URL", url)
+        .env("RLS_OUT_FILE", dest)
+        .creation_flags(CREATE_NO_WINDOW);
+    if octet_stream {
+        cmd.env("RLS_GH_ACCEPT", "application/octet-stream");
+    } else {
+        cmd.env_remove("RLS_GH_ACCEPT");
+    }
+    if let Some(tok) = token {
+        cmd.env("RLS_GH_TOKEN", tok);
+    } else {
+        cmd.env_remove("RLS_GH_TOKEN");
+    }
+
+    let output = cmd.output().map_err(|e| format!("PowerShell gagal dijalankan: {}", e))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if stderr.is_empty() {
+            "Gagal mengunduh file installer dari GitHub.".to_string()
+        } else {
+            stderr
+        });
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn download_file_ps(_url: &str, _dest: &Path, _token: Option<&str>, _octet_stream: bool) -> Result<(), String> {
+    Err("Instalasi otomatis hanya tersedia di Windows.".to_string())
+}
+
+fn check_github_update_blocking(current_version: String) -> UpdateCheckResult {
+    let mut used_gh_auth = false;
+    let mut response = fetch_github_json(GITHUB_LATEST_API, None);
+
+    if let Ok((code, _)) = &response {
+        if matches!(*code, 401 | 403 | 404) {
+            if let Some(tok) = try_get_gh_token() {
+                used_gh_auth = true;
+                response = fetch_github_json(GITHUB_LATEST_API, Some(&tok));
+            }
+        }
+    }
+
+    let (status_code, body) = match response {
+        Ok(pair) => pair,
+        Err(err) => {
+            return UpdateCheckResult {
+                status: "error".to_string(),
+                current_version,
+                latest_version: None,
+                release_name: None,
+                release_notes: None,
+                published_at: None,
+                asset_name: None,
+                asset_url: None,
+                asset_api_url: None,
+                release_page_url: Some(GITHUB_RELEASES_URL.to_string()),
+                commit_sha: None,
+                used_gh_auth,
+                message: format!("Tidak bisa terhubung ke GitHub: {}", err),
+            };
+        }
+    };
+
+    if matches!(status_code, 401 | 403 | 404) {
+        return UpdateCheckResult {
+            status: "private_auth_required".to_string(),
+            current_version,
+            latest_version: None,
+            release_name: None,
+            release_notes: None,
+            published_at: None,
+            asset_name: None,
+            asset_url: None,
+            asset_api_url: None,
+            release_page_url: Some(GITHUB_RELEASES_URL.to_string()),
+            commit_sha: None,
+            used_gh_auth,
+            message: "Repo GitHub masih Private atau belum ada GitHub Release. Klik 'Buka GitHub Releases' untuk download lewat browser, atau jalankan 'gh auth login' sekali di PC Windows kamu / ubah repo ke Public agar download 1-klik berjalan langsung di aplikasi.".to_string(),
+        };
+    }
+
+    if status_code < 200 || status_code >= 300 {
+        return UpdateCheckResult {
+            status: "error".to_string(),
+            current_version,
+            latest_version: None,
+            release_name: None,
+            release_notes: None,
+            published_at: None,
+            asset_name: None,
+            asset_url: None,
+            asset_api_url: None,
+            release_page_url: Some(GITHUB_RELEASES_URL.to_string()),
+            commit_sha: None,
+            used_gh_auth,
+            message: format!("GitHub mengembalikan status HTTP {}. Coba lagi nanti.", status_code),
+        };
+    }
+
+    let parsed: Value = match serde_json::from_str(&body) {
+        Ok(v) => v,
+        Err(_) => {
+            return UpdateCheckResult {
+                status: "error".to_string(),
+                current_version,
+                latest_version: None,
+                release_name: None,
+                release_notes: None,
+                published_at: None,
+                asset_name: None,
+                asset_url: None,
+                asset_api_url: None,
+                release_page_url: Some(GITHUB_RELEASES_URL.to_string()),
+                commit_sha: None,
+                used_gh_auth,
+                message: "Data rilis dari GitHub tidak bisa dibaca.".to_string(),
+            };
+        }
+    };
+
+    let tag_name = parsed.get("tag_name").and_then(|v| v.as_str()).unwrap_or("");
+    let release_name = parsed.get("name").and_then(|v| v.as_str()).unwrap_or(tag_name);
+    let release_notes = parsed.get("body").and_then(|v| v.as_str()).unwrap_or("");
+    let published_at = parsed.get("published_at").and_then(|v| v.as_str()).map(|s| s.to_string());
+    let release_page_url = parsed
+        .get("html_url")
+        .and_then(|v| v.as_str())
+        .unwrap_or(GITHUB_RELEASES_URL)
+        .to_string();
+
+    let latest_version = extract_semver_from_str(tag_name)
+        .or_else(|| extract_semver_from_str(release_name))
+        .unwrap_or_else(|| current_version.clone());
+
+    let asset = parsed
+        .get("assets")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| pick_installer_asset(arr));
+
+    if is_newer_semver(&current_version, &latest_version) {
+        UpdateCheckResult {
+            status: "update_available".to_string(),
+            current_version,
+            latest_version: Some(latest_version.clone()),
+            release_name: Some(release_name.to_string()),
+            release_notes: Some(release_notes.to_string()),
+            published_at,
+            asset_name: asset.as_ref().map(|a| a.0.clone()),
+            asset_url: asset.as_ref().map(|a| a.1.clone()),
+            asset_api_url: asset.as_ref().map(|a| a.2.clone()),
+            release_page_url: Some(release_page_url),
+            commit_sha: None,
+            used_gh_auth,
+            message: format!("Update baru tersedia: v{}!", latest_version),
+        }
+    } else {
+        UpdateCheckResult {
+            status: "up_to_date".to_string(),
+            current_version: current_version.clone(),
+            latest_version: Some(latest_version),
+            release_name: Some(release_name.to_string()),
+            release_notes: Some(release_notes.to_string()),
+            published_at,
+            asset_name: asset.as_ref().map(|a| a.0.clone()),
+            asset_url: asset.as_ref().map(|a| a.1.clone()),
+            asset_api_url: asset.as_ref().map(|a| a.2.clone()),
+            release_page_url: Some(release_page_url),
+            commit_sha: None,
+            used_gh_auth,
+            message: format!("Aplikasi sudah versi paling baru (v{}).", current_version),
+        }
+    }
+}
+
+#[tauri::command]
+async fn check_github_update(current_version: String) -> UpdateCheckResult {
+    tauri::async_runtime::spawn_blocking(move || check_github_update_blocking(current_version))
+        .await
+        .unwrap_or_else(|e| UpdateCheckResult {
+            status: "error".to_string(),
+            current_version: String::new(),
+            latest_version: None,
+            release_name: None,
+            release_notes: None,
+            published_at: None,
+            asset_name: None,
+            asset_url: None,
+            asset_api_url: None,
+            release_page_url: Some(GITHUB_RELEASES_URL.to_string()),
+            commit_sha: None,
+            used_gh_auth: false,
+            message: format!("Gagal menjalankan pengecekan update: {}", e),
+        })
+}
+
+#[tauri::command]
+async fn download_and_install_update(
+    asset_url: String,
+    asset_api_url: Option<String>,
+    file_name: String,
+) -> InstallUpdateResult {
+    tauri::async_runtime::spawn_blocking(move || {
+        if !is_allowed_github_url(&asset_url) {
+            return InstallUpdateResult {
+                ok: false,
+                message: "URL download tidak diizinkan (bukan dari repo resmi GitHub).".to_string(),
+            };
+        }
+
+        let safe_name = match sanitize_installer_filename(&file_name) {
+            Some(n) => n,
+            None => {
+                return InstallUpdateResult {
+                    ok: false,
+                    message: "Nama file installer tidak valid.".to_string(),
+                };
+            }
+        };
+
+        let update_dir = std::env::temp_dir().join("BeamNG-RLS-Update");
+        if let Err(e) = fs::create_dir_all(&update_dir) {
+            return InstallUpdateResult {
+                ok: false,
+                message: format!("Gagal membuat folder sementara: {}", e),
+            };
+        }
+        let dest = update_dir.join(&safe_name);
+
+        let token = try_get_gh_token();
+        let dl_res = if let (Some(tok), Some(api_url)) = (token.as_deref(), asset_api_url.as_deref()) {
+            if is_allowed_github_url(api_url) {
+                download_file_ps(api_url, &dest, Some(tok), true)
+                    .or_else(|_| download_file_ps(&asset_url, &dest, Some(tok), false))
+            } else {
+                download_file_ps(&asset_url, &dest, None, false)
+            }
+        } else {
+            download_file_ps(&asset_url, &dest, None, false)
+        };
+
+        if let Err(err) = dl_res {
+            return InstallUpdateResult {
+                ok: false,
+                message: format!("Gagal mengunduh update: {}", err),
+            };
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            let launch = if safe_name.to_ascii_lowercase().ends_with(".msi") {
+                std::process::Command::new("msiexec")
+                    .arg("/i")
+                    .arg(&dest)
+                    .spawn()
+            } else {
+                std::process::Command::new(&dest).spawn()
+            };
+
+            return match launch {
+                Ok(_) => InstallUpdateResult {
+                    ok: true,
+                    message: format!(
+                        "Installer {} berhasil diunduh & dijalankan. Ikuti jendela setup untuk menyelesaikan update.",
+                        safe_name
+                    ),
+                },
+                Err(e) => InstallUpdateResult {
+                    ok: false,
+                    message: format!("File terunduh, tapi gagal membuka installer: {}", e),
+                },
+            };
+        }
+
+        #[cfg(not(target_os = "windows"))]
+        InstallUpdateResult {
+            ok: false,
+            message: "Instalasi otomatis hanya tersedia di Windows.".to_string(),
+        }
+    })
+    .await
+    .unwrap_or_else(|e| InstallUpdateResult {
+        ok: false,
+        message: format!("Proses update terhenti: {}", e),
+    })
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> bool {
+    if !is_allowed_github_url(&url) {
+        return false;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        return std::process::Command::new("explorer")
+            .arg(&url)
+            .spawn()
+            .is_ok();
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = url;
+        false
+    }
+}
+
 fn main() {
     let udp_state = Arc::new(UdpState::default());
     let udp_state_setup = udp_state.clone();
@@ -337,7 +881,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_udp_status,
             install_beamng_lua,
-            open_beamng_lua_folder
+            open_beamng_lua_folder,
+            check_github_update,
+            download_and_install_update,
+            open_external_url
         ])
         .run(tauri::generate_context!())
         .expect("Gagal menjalankan BeamNG RLS Mechanic Companion");

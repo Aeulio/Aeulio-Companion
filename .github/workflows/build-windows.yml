@@ -5,12 +5,17 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-windows:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -34,6 +39,37 @@ jobs:
       - name: Build Tauri Windows Installer (.exe & .msi)
         run: npx --yes @tauri-apps/cli@2 build --bundles nsis,msi --verbose
 
+      - name: Generate version manifest
+        id: manifest
+        shell: pwsh
+        run: |
+          $ver = (Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
+          $sha = "${{ github.sha }}".Substring(0, 7)
+          $exe = Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $msi = Get-ChildItem "src-tauri/target/release/bundle/msi/*.msi" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $assetName = if ($exe) { $exe.Name } elseif ($msi) { $msi.Name } else { "" }
+          $json = [ordered]@{
+            version     = $ver
+            runNumber   = "${{ github.run_number }}"
+            commitSha   = $sha
+            publishedAt = (Get-Date).ToUniversalTime().ToString("o")
+            assetName   = $assetName
+          } | ConvertTo-Json
+          Set-Content -Path "version.json" -Value $json -Encoding UTF8
+
+          $notes = @(
+            "## BeamNG RLS Mechanic Companion v$ver",
+            "",
+            "Build otomatis dari GitHub Actions (run #${{ github.run_number }}, commit ``$sha``).",
+            "",
+            "- Pilih file installer **Setup ``.exe``** di bawah untuk install atau update.",
+            "- Di aplikasi Windows, klik tombol **Update** di header untuk mengecek rilis terbaru."
+          ) -join "`n"
+          Set-Content -Path "release_notes.md" -Value $notes -Encoding UTF8
+
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "sha=$sha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
       - name: Upload Windows EXE Artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -43,3 +79,38 @@ jobs:
             src-tauri/target/release/bundle/nsis/*.exe
             src-tauri/target/release/bundle/msi/*.msi
             src-tauri/target/release/beamng-rls-mechanic-companion.exe
+            version.json
+
+      - name: Publish rolling latest GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ver = "${{ steps.manifest.outputs.version }}"
+          $title = "BeamNG RLS Mechanic Companion v$ver"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -fa latest -m $title
+          git push origin latest --force
+
+          $files = @("version.json")
+          $files += @(Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+          $files += @(Get-ChildItem "src-tauri/target/release/bundle/msi/*.msi" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+
+          $exists = $true
+          gh release view latest 2>$null | Out-Null
+          if ($LASTEXITCODE -ne 0) { $exists = $false }
+
+          if ($exists) {
+            $oldAssets = (gh release view latest --json assets | ConvertFrom-Json).assets
+            foreach ($a in $oldAssets) {
+              if ($a.name -like "*.exe" -or $a.name -like "*.msi" -or $a.name -eq "version.json") {
+                gh release delete-asset latest $a.name --yes
+              }
+            }
+            gh release upload latest @files --clobber
+            gh release edit latest --title $title --notes-file release_notes.md --latest
+          } else {
+            gh release create latest @files --title $title --notes-file release_notes.md --latest
+          }
