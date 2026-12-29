@@ -264,20 +264,35 @@ export function buildObdSnapshot(
       (setup.drivetrain === 'rwd'
         ? 'None (Steer Hub)'
         : setup.drivetrain === '4wd'
-          ? 'Locking Front Differential'
-          : setup.goal === 'track'
-            ? 'Helical LSD Front'
-            : 'Open Front Differential'),
+          ? tune.differentials.hasRaceDiff
+            ? `Locking Race Front LSD (${tune.differentials.frontPowerLockPct}% / ${tune.differentials.frontCoastLockPct}%)`
+            : 'Locking Front Differential (Stock 4WD)'
+          : tune.differentials.hasRaceDiff
+            ? `Race Adjustable LSD (${tune.differentials.frontPowerLockPct}% / ${tune.differentials.frontCoastLockPct}%)`
+            : 'Stock Front Differential'),
     frontFinalDrive: dt?.frontFinalDrive ?? tune.transmission.finalDrive,
     rearDiff:
       dt?.rearDiff ??
       (setup.drivetrain === 'fwd'
         ? 'None (Trailing Hub)'
         : setup.drivetrain === '4wd'
-          ? 'Locking Rear Differential'
-          : 'Clutch-Type Rear LSD'),
+          ? tune.differentials.hasRaceDiff
+            ? `Locking Race Rear LSD (${tune.differentials.rearPowerLockPct}% / ${tune.differentials.rearCoastLockPct}%)`
+            : 'Locking Rear Differential (Stock 4WD)'
+          : tune.differentials.hasRaceDiff
+            ? `Race Adjustable LSD (${tune.differentials.rearPowerLockPct}% / ${tune.differentials.rearCoastLockPct}%)`
+            : 'Stock Rear Differential'),
     rearFinalDrive: dt?.rearFinalDrive ?? tune.transmission.finalDrive,
-    rearPreloadNm: Math.round(dt?.rearPreloadNm ?? (setup.goal === 'drift' ? 110 : setup.drivetrain === '4wd' ? 90 : 65)),
+    rearPreloadNm: Math.round(
+      dt?.rearPreloadNm ??
+        (tune.differentials.hasRaceDiff
+          ? tune.differentials.rearPreloadNm
+          : setup.goal === 'drift'
+            ? 110
+            : setup.drivetrain === '4wd'
+              ? 90
+              : 65)
+    ),
     transmissionCondition: dt?.transmissionCondition ?? 'Normal',
   };
 

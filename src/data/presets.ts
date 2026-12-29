@@ -157,6 +157,7 @@ export interface GoalTargetBands {
   casterFront: RangeBand;
   toeAdjustFront: RangeBand;
   toeAdjustRear: RangeBand;
+  brakeBiasFrontPct: RangeBand;
   brakeForcePct: RangeBand;
 }
 
@@ -187,11 +188,12 @@ export function getGoalTargetBands(
             : drivetrain === 'rwd'
               ? { min: 10, max: 50, idealMin: 14, idealMax: 19 }
               : { min: 10, max: 50, idealMin: 30, idealMax: 36 },
-        camberFront: { min: -5, max: 3, idealMin: -0.6, idealMax: 0.2 },
-        camberRear: { min: -5, max: 3, idealMin: -0.4, idealMax: 0.2 },
-        casterFront: { min: -2, max: 6, idealMin: 1.5, idealMax: 3.5 },
-        toeAdjustFront: { min: -2, max: 2, idealMin: -0.1, idealMax: 0.1 },
-        toeAdjustRear: { min: -2, max: 2, idealMin: 0.0, idealMax: 0.25 },
+        camberFront: { min: -10, max: 5, idealMin: -0.6, idealMax: 0.2 },
+        camberRear: { min: -10, max: 5, idealMin: -0.4, idealMax: 0.2 },
+        casterFront: { min: -4, max: 8, idealMin: 1.5, idealMax: 3.5 },
+        toeAdjustFront: { min: -5, max: 5, idealMin: -0.1, idealMax: 0.1 },
+        toeAdjustRear: { min: -5, max: 5, idealMin: 0.0, idealMax: 0.25 },
+        brakeBiasFrontPct: { min: 35, max: 85, idealMin: 64, idealMax: 72 },
         brakeForcePct: { min: 50, max: 140, idealMin: 95, idealMax: 112 },
       };
     case 'track':
@@ -206,11 +208,12 @@ export function getGoalTargetBands(
         heightRear: { min: -0.1, max: 0.12, idealMin: -0.04, idealMax: -0.01 },
         tirePressureFront: { min: 15, max: 45, idealMin: 27, idealMax: 31 },
         tirePressureRear: { min: 15, max: 45, idealMin: 26, idealMax: 30 },
-        camberFront: { min: -5, max: 2, idealMin: -3.2, idealMax: -1.8 },
-        camberRear: { min: -5, max: 2, idealMin: -2.2, idealMax: -1.0 },
-        casterFront: { min: -2, max: 6, idealMin: 2.0, idealMax: 4.5 },
-        toeAdjustFront: { min: -2, max: 2, idealMin: -0.25, idealMax: 0.05 },
-        toeAdjustRear: { min: -2, max: 2, idealMin: 0.1, idealMax: 0.35 },
+        camberFront: { min: -10, max: 5, idealMin: -3.2, idealMax: -1.8 },
+        camberRear: { min: -10, max: 5, idealMin: -2.2, idealMax: -1.0 },
+        casterFront: { min: -4, max: 8, idealMin: 2.0, idealMax: 4.5 },
+        toeAdjustFront: { min: -5, max: 5, idealMin: -0.25, idealMax: 0.05 },
+        toeAdjustRear: { min: -5, max: 5, idealMin: 0.1, idealMax: 0.35 },
+        brakeBiasFrontPct: { min: 35, max: 85, idealMin: 64, idealMax: 72 },
         brakeForcePct: { min: 50, max: 140, idealMin: 96, idealMax: 108 },
       };
     case 'drift':
@@ -225,11 +228,12 @@ export function getGoalTargetBands(
         heightRear: { min: -0.1, max: 0.12, idealMin: -0.03, idealMax: 0.01 },
         tirePressureFront: { min: 15, max: 50, idealMin: 28, idealMax: 33 },
         tirePressureRear: { min: 15, max: 55, idealMin: 34, idealMax: 44 },
-        camberFront: { min: -6, max: 2, idealMin: -4.2, idealMax: -2.6 },
-        camberRear: { min: -5, max: 2, idealMin: -0.8, idealMax: 0.2 },
-        casterFront: { min: -2, max: 6, idealMin: 3.0, idealMax: 5.5 },
-        toeAdjustFront: { min: -2, max: 2, idealMin: -0.5, idealMax: -0.15 },
-        toeAdjustRear: { min: -2, max: 2, idealMin: 0.1, idealMax: 0.4 },
+        camberFront: { min: -10, max: 5, idealMin: -4.2, idealMax: -2.6 },
+        camberRear: { min: -10, max: 5, idealMin: -0.8, idealMax: 0.2 },
+        casterFront: { min: -4, max: 8, idealMin: 3.0, idealMax: 5.5 },
+        toeAdjustFront: { min: -5, max: 5, idealMin: -0.5, idealMax: -0.15 },
+        toeAdjustRear: { min: -5, max: 5, idealMin: 0.1, idealMax: 0.4 },
+        brakeBiasFrontPct: { min: 35, max: 85, idealMin: 60, idealMax: 68 },
         brakeForcePct: { min: 50, max: 140, idealMin: 95, idealMax: 110 },
       };
     case 'rally':
@@ -244,11 +248,12 @@ export function getGoalTargetBands(
         heightRear: { min: -0.05, max: 0.18, idealMin: 0.03, idealMax: 0.09 },
         tirePressureFront: { min: 12, max: 45, idealMin: 22, idealMax: 27 },
         tirePressureRear: { min: 12, max: 45, idealMin: 22, idealMax: 26 },
-        camberFront: { min: -5, max: 2, idealMin: -1.8, idealMax: -0.8 },
-        camberRear: { min: -5, max: 2, idealMin: -1.4, idealMax: -0.5 },
-        casterFront: { min: -2, max: 6, idealMin: 1.5, idealMax: 3.5 },
-        toeAdjustFront: { min: -2, max: 2, idealMin: -0.2, idealMax: 0.1 },
-        toeAdjustRear: { min: -2, max: 2, idealMin: 0.1, idealMax: 0.35 },
+        camberFront: { min: -10, max: 5, idealMin: -1.8, idealMax: -0.8 },
+        camberRear: { min: -10, max: 5, idealMin: -1.4, idealMax: -0.5 },
+        casterFront: { min: -4, max: 8, idealMin: 1.5, idealMax: 3.5 },
+        toeAdjustFront: { min: -5, max: 5, idealMin: -0.2, idealMax: 0.1 },
+        toeAdjustRear: { min: -5, max: 5, idealMin: 0.1, idealMax: 0.35 },
+        brakeBiasFrontPct: { min: 35, max: 85, idealMin: 58, idealMax: 66 },
         brakeForcePct: { min: 50, max: 140, idealMin: 88, idealMax: 100 },
       };
     case 'daily_cargo':
@@ -264,11 +269,12 @@ export function getGoalTargetBands(
         heightRear: { min: -0.05, max: 0.18, idealMin: 0.01, idealMax: 0.06 },
         tirePressureFront: { min: 18, max: 95, idealMin: 32, idealMax: 38 },
         tirePressureRear: { min: 18, max: 105, idealMin: 36, idealMax: 46 },
-        camberFront: { min: -4, max: 2, idealMin: -0.9, idealMax: -0.1 },
-        camberRear: { min: -4, max: 2, idealMin: -0.8, idealMax: 0.0 },
-        casterFront: { min: -2, max: 6, idealMin: 1.0, idealMax: 3.0 },
-        toeAdjustFront: { min: -2, max: 2, idealMin: 0.0, idealMax: 0.18 },
-        toeAdjustRear: { min: -2, max: 2, idealMin: 0.05, idealMax: 0.25 },
+        camberFront: { min: -10, max: 5, idealMin: -0.9, idealMax: -0.1 },
+        camberRear: { min: -10, max: 5, idealMin: -0.8, idealMax: 0.0 },
+        casterFront: { min: -4, max: 8, idealMin: 1.0, idealMax: 3.0 },
+        toeAdjustFront: { min: -5, max: 5, idealMin: 0.0, idealMax: 0.18 },
+        toeAdjustRear: { min: -5, max: 5, idealMin: 0.05, idealMax: 0.25 },
+        brakeBiasFrontPct: { min: 35, max: 85, idealMin: 60, idealMax: 70 },
         brakeForcePct: { min: 50, max: 140, idealMin: 95, idealMax: 108 },
       };
   }
@@ -357,12 +363,17 @@ export function createDefaultPreset(setup: VehicleSetup): TuningState {
           ? 2.1
           : 0;
 
+  const isAllWheel = drivetrain === 'awd' || drivetrain === '4wd';
   const boostByGear = Array.from({ length: gearCount }, (_, idx) => {
     if (!isBoosted) return 0;
-    if (idx === 0) return Number((baseBoost * (drivetrain === 'awd' ? 0.85 : 0.65)).toFixed(2));
-    if (idx === 1) return Number((baseBoost * (drivetrain === 'awd' ? 0.95 : 0.82)).toFixed(2));
+    if (idx === 0) return Number((baseBoost * (isAllWheel ? 0.85 : 0.65)).toFixed(2));
+    if (idx === 1) return Number((baseBoost * (isAllWheel ? 0.95 : 0.82)).toFixed(2));
     return Number(baseBoost.toFixed(2));
   });
+
+  const boostByRpm = [0, 0.35, 0.72, 0.95, 1.0, 0.96].map((mult) =>
+    isBoosted ? Number((baseBoost * mult).toFixed(2)) : 0
+  );
 
   const targetAfr = isDiesel
     ? 17.5
@@ -373,6 +384,16 @@ export function createDefaultPreset(setup: VehicleSetup): TuningState {
           ? 11.4
           : 11.8
         : 12.8;
+
+  const hasRaceDiffDefault = isAllWheel;
+  const centerTorqueSplit =
+    goal === 'drift'
+      ? 80
+      : goal === 'rally'
+        ? 55
+        : goal === 'drag'
+          ? 60
+          : 65;
 
   return {
     suspension: {
@@ -386,6 +407,8 @@ export function createDefaultPreset(setup: VehicleSetup): TuningState {
       heightRear: mid(bands.heightRear, 3, 0.005),
       tirePressureFront: mid(bands.tirePressureFront, 1, 0.1),
       tirePressureRear: mid(bands.tirePressureRear, 1, 0.1),
+      wheelOffsetFront: 0,
+      wheelOffsetRear: 0,
     },
     alignment: {
       camberFront: mid(bands.camberFront, 2),
@@ -397,30 +420,56 @@ export function createDefaultPreset(setup: VehicleSetup): TuningState {
       toeTrimRear: 0,
       toeAdjustFront: mid(bands.toeAdjustFront, 2),
       toeAdjustRear: mid(bands.toeAdjustRear, 2),
+      brakeBiasFrontPct: mid(bands.brakeBiasFrontPct),
       brakeForcePct: mid(bands.brakeForcePct),
+      ffbMultiplierPct: 100,
+    },
+    differentials: {
+      hasRaceDiff: hasRaceDiffDefault,
+      centerTorqueSplitPct: centerTorqueSplit,
+      centerPowerLockPct: goal === 'drag' ? 40 : goal === 'rally' ? 35 : 25,
+      centerCoastLockPct: goal === 'rally' ? 12 : 4,
+      centerPreloadNm: goal === 'drag' ? 45 : 25,
+      frontPowerLockPct: goal === 'drag' ? 35 : goal === 'rally' ? 30 : 25,
+      frontCoastLockPct: goal === 'rally' ? 10 : 4,
+      frontPreloadNm: goal === 'drag' ? 120 : 100,
+      rearPowerLockPct: goal === 'drift' ? 85 : goal === 'drag' ? 50 : 25,
+      rearCoastLockPct: goal === 'drift' ? 75 : 25,
+      rearPreloadNm: goal === 'drift' ? 180 : 100,
     },
     engine: {
       targetAfr,
       ignitionTimingDeg: isDiesel ? 14 : isBoosted ? 16 : 26,
       boostOverride: isBoosted,
+      boostControlMode: 'per_gear',
       boostByGear,
+      boostByRpm,
       boostCutBar: isBoosted ? Number((baseBoost + 0.45).toFixed(2)) : 0,
       wastegatePsi: isBoosted ? Number((baseBoost * 14.5038).toFixed(1)) : 0,
+      turboTargetRpm: isBoosted ? 20000 : 0,
       rpmLimit: redlineRpm,
-      rpmCutTime: goal === 'drag' ? 0.04 : 0.08,
+      rpmCutTime: goal === 'drag' ? 0.04 : 0.05,
+      decelMode: goal === 'rally' || goal === 'drift' ? 'custom' : 'stock',
       decelExtraFuelPct: goal === 'drift' || goal === 'rally' ? 22 : isBoosted ? 12 : 6,
-      decelCutDelay: goal === 'rally' ? 0.35 : 0.2,
+      decelCutDelay: goal === 'rally' ? 0.35 : 0.5,
+      decelKeepFueling: false,
       decelSparkRetard: goal === 'rally' ? -18 : -10,
-      afterfireInstantAmt: goal === 'rally' ? 45 : goal === 'drift' ? 35 : 15,
-      afterfireSustainedAmt: goal === 'rally' ? 30 : 12,
-      afterfireTime: goal === 'rally' ? 0.45 : 0.25,
-      afterfireVolume: goal === 'rally' ? 1.15 : 0.85,
+      afterfireInstantAmt: goal === 'rally' ? 4.5 : goal === 'drift' ? 3.8 : 3.6,
+      afterfireSustainedAmt: goal === 'rally' ? 2.2 : 0.9,
+      afterfireTime: goal === 'rally' ? 2.4 : 1.8,
+      afterfireVolume: goal === 'rally' ? 1.4 : 0.9,
+      afterfireShiftVolume: goal === 'rally' ? 3.2 : 2.7,
+      afterfireSustainedVolume: goal === 'rally' ? 1.2 : 0.7,
       maxAntiLagPower: goal === 'drag' && isBoosted ? 0.72 : goal === 'rally' && isBoosted ? 0.58 : 0.25,
+      exhaustMetallicDb: 0,
+      exhaustResonanceDb: 0,
+      exhaustTimbreDb: 0,
     },
     transmission: {
       type: transType,
       gearCount,
       finalDrive,
+      reverseRatio: 3.0,
       tireCircumferenceM,
       redlineRpm,
       shiftRpm,

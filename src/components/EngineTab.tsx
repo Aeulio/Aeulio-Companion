@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Flame, RotateCcw, Zap } from 'lucide-react';
-import { EngineTune, VehicleSetup } from '../types/tuning';
+import { Flame, RotateCcw, SlidersHorizontal, Table2, Volume2, Zap } from 'lucide-react';
+import { DecelMode, EngineTune, VehicleSetup } from '../types/tuning';
+import { FuelIgnitionMaps } from './FuelIgnitionMaps';
 import { SliderControl } from './SliderControl';
 
 interface EngineTabProps {
@@ -30,6 +31,7 @@ export function EngineTab({
   const afrIdealMin = isDiesel ? 16.0 : isBoosted ? 11.2 : 12.5;
   const afrIdealMax = isDiesel ? 19.5 : isBoosted ? 12.1 : 13.2;
 
+  const [ecuMode, setEcuMode] = useState<'simple' | 'advanced'>('simple');
   const [popPulse, setPopPulse] = useState(0);
   useEffect(() => {
     if (popPulse <= 0) return;
@@ -99,15 +101,19 @@ export function EngineTab({
     );
   }
 
+  const timingDeltaFromStock = values.ignitionTimingDeg - defaults.ignitionTimingDeg;
+  const antiLagModSec = Math.round(values.maxAntiLagPower * 5000);
+  const fuelLabel = isDiesel ? 'Diesel' : values.targetAfr < 11.4 ? 'E85 / Race' : 'E10 92 AKI';
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-700">
         <div>
           <h2 className="font-display text-xl font-bold text-zinc-100">
-            Engine Management (RLS & Fuel/Ignition)
+            Engine Management (Fuel & Ignition, Exhaust, RLS)
           </h2>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Atur Target AFR, Timing, Boost-by-Gear, Decel/Overrun, Afterfire, Anti-lag, dan Rev Limiter.
+            Mode Simple & Advanced 2D Maps (AFR, Timing, Boost-by-Gear/RPM), Decel Custom, Turbo Target RPM, Afterfire & Exhaust EQ.
           </p>
         </div>
         <button
@@ -120,128 +126,214 @@ export function EngineTab({
         </button>
       </div>
 
-      <div className="grid xl:grid-cols-2 gap-6">
-        {/* Fuel & Ignition */}
-        <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5">
-          <h3 className="font-display font-semibold text-base text-zinc-100 pb-2 border-b border-zinc-700 mb-2">
-            Fuel, Ignition & Limiter
-          </h3>
-          <SliderControl
-            label="Target AFR (Simple Mode)"
-            value={values.targetAfr}
-            min={isDiesel ? 13 : 9.5}
-            max={isDiesel ? 24 : 15.5}
-            step={0.1}
-            decimals={1}
-            unit="AFR"
-            defaultValue={defaults.targetAfr}
-            idealMin={afrIdealMin}
-            idealMax={afrIdealMax}
-            hint={isBoosted ? 'Makin kecil = makin basah & aman buat boost tinggi.' : 'Optimal tenaga NA biasanya 12.6–13.1.'}
-            onChange={(v) => onChange({ targetAfr: v })}
-          />
-          <SliderControl
-            label="Ignition Timing"
-            value={values.ignitionTimingDeg}
-            min={-5}
-            max={40}
-            step={0.5}
-            decimals={1}
-            unit="°"
-            defaultValue={defaults.ignitionTimingDeg}
-            idealMin={isDiesel ? 10 : isBoosted ? 13 : 22}
-            idealMax={isDiesel ? 18 : isBoosted ? 19 : 30}
-            onChange={(v) => onChange({ ignitionTimingDeg: v })}
-          />
-          <SliderControl
-            label="RPM Limit (Rev Limiter)"
-            value={values.rpmLimit}
-            min={1800}
-            max={12000}
-            step={100}
-            unit="RPM"
-            defaultValue={defaults.rpmLimit}
-            onChange={(v) => onChange({ rpmLimit: v })}
-          />
-          <SliderControl
-            label="RPM Cut Time"
-            value={values.rpmCutTime}
-            min={0.01}
-            max={0.35}
-            step={0.01}
-            decimals={2}
-            unit="s"
-            defaultValue={defaults.rpmCutTime}
-            hint="Pendek (0.03–0.05 s) buat limiter rapat & cepat."
-            onChange={(v) => onChange({ rpmCutTime: v })}
-          />
-        </section>
-
-        {/* Boost & Wastegate */}
-        <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5">
-          <div className="flex items-center justify-between gap-3 pb-2 border-b border-zinc-700 mb-2">
-            <h3 className="font-display font-semibold text-base text-zinc-100">
-              Boost, Wastegate & Anti-lag
-            </h3>
-            <label className="inline-flex items-center gap-2 text-xs text-zinc-200 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={values.boostOverride}
-                onChange={(e) => onChange({ boostOverride: e.target.checked })}
-                className="accent-orange-500 w-4 h-4 cursor-pointer"
-              />
-              Boost Override
-            </label>
+      {/* Fuel & Ignition header strip + Simple/Advanced toggle */}
+      <section className="bg-[#27272a] border border-zinc-700 rounded-md p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-700">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+            <div>
+              <span className="text-[10px] uppercase tracking-wider text-zinc-500 block">Fuel</span>
+              <span className="font-mono font-semibold text-zinc-100">{fuelLabel}</span>
+            </div>
+            <div>
+              <span className="text-[10px] uppercase tracking-wider text-zinc-500 block">System</span>
+              <span className="font-semibold text-zinc-200">{isDiesel ? 'Diesel' : 'Gasoline'}</span>
+            </div>
+            <div>
+              <span className="text-[10px] uppercase tracking-wider text-zinc-500 block">Timing vs Stock</span>
+              <span className={`font-mono font-semibold ${timingDeltaFromStock > 0 ? 'text-orange-400' : 'text-zinc-200'}`}>
+                {timingDeltaFromStock >= 0 ? '+' : ''}
+                {timingDeltaFromStock.toFixed(1)}°
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] uppercase tracking-wider text-zinc-500 block">Boost Target Max</span>
+              <span className="font-mono font-semibold text-emerald-400">
+                {isBoosted || values.boostOverride ? `${Math.max(...activeBoostGears).toFixed(2)} Bar` : '0.00 Bar'}
+              </span>
+            </div>
           </div>
 
-          {!isBoosted && !values.boostOverride ? (
-            <p className="text-xs text-zinc-400 py-4 leading-relaxed">
-              Build kamu disetel sebagai <strong className="text-zinc-200">NA (tanpa turbo)</strong>. Aktifkan toggle <span className="text-orange-400">Boost Override</span> di kanan atas kalau mau menyetel kurva boost dan wastegate secara manual.
-            </p>
-          ) : (
-            <>
+          <div
+            role="tablist"
+            aria-label="Mode Fuel & Ignition"
+            className="inline-flex items-center gap-1 p-1 rounded bg-[#121215] border border-zinc-700"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={ecuMode === 'simple'}
+              onClick={() => setEcuMode('simple')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded transition-colors cursor-pointer ${
+                ecuMode === 'simple'
+                  ? 'bg-orange-500 text-[#18181b]'
+                  : 'text-zinc-300 hover:text-white'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              Simple
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={ecuMode === 'advanced'}
+              onClick={() => setEcuMode('advanced')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded transition-colors cursor-pointer ${
+                ecuMode === 'advanced'
+                  ? 'bg-orange-500 text-[#18181b]'
+                  : 'text-zinc-300 hover:text-white'
+              }`}
+            >
+              <Table2 className="w-3.5 h-3.5" />
+              Advanced
+            </button>
+          </div>
+        </div>
+
+        {ecuMode === 'advanced' ? (
+          <FuelIgnitionMaps
+            setup={setup}
+            values={values}
+            defaults={defaults}
+            gearCount={gearCount}
+            onChange={onChange}
+          />
+        ) : (
+          <div className="grid xl:grid-cols-2 gap-6">
+            {/* Fuel & Ignition Simple */}
+            <div>
+              <h3 className="font-display font-semibold text-base text-zinc-100 pb-2 border-b border-zinc-700 mb-1">
+                Mixture, Timing & Rev Limiter
+              </h3>
               <SliderControl
-                label="Boost Cut Limit"
-                value={values.boostCutBar}
-                min={0.3}
-                max={4.5}
+                label="Target AFR / Mixture"
+                value={values.targetAfr}
+                min={isDiesel ? 13 : 9.5}
+                max={isDiesel ? 24 : 15.5}
                 step={0.05}
                 decimals={2}
-                unit="Bar"
-                defaultValue={defaults.boostCutBar}
-                hint="Set minimal 0.30 Bar di atas puncak boost-by-gear."
-                onChange={(v) => onChange({ boostCutBar: v })}
+                unit="AFR"
+                defaultValue={defaults.targetAfr}
+                idealMin={afrIdealMin}
+                idealMax={afrIdealMax}
+                hint={isBoosted ? 'Makin kecil = makin kaya (rich) & aman buat boost tinggi.' : 'Optimal tenaga NA biasanya 12.5–13.1 AFR.'}
+                onChange={(v) => onChange({ targetAfr: v })}
               />
               <SliderControl
-                label="Wastegate Spring Pressure"
-                value={values.wastegatePsi}
-                min={0}
-                max={60}
+                label="Ignition Timing"
+                value={values.ignitionTimingDeg}
+                min={-5}
+                max={40}
                 step={0.5}
                 decimals={1}
-                unit="PSI"
-                defaultValue={defaults.wastegatePsi}
-                onChange={(v) => onChange({ wastegatePsi: v })}
+                unit="°"
+                defaultValue={defaults.ignitionTimingDeg}
+                idealMin={isDiesel ? 10 : isBoosted ? 13 : 22}
+                idealMax={isDiesel ? 18 : isBoosted ? 19 : 30}
+                hint={`Setara ${timingDeltaFromStock >= 0 ? '+' : ''}${timingDeltaFromStock.toFixed(1)}° dari baseline stock di Fuel & Ignition.`}
+                onChange={(v) => onChange({ ignitionTimingDeg: v })}
               />
               <SliderControl
-                label="Max Anti-lag Power"
-                value={values.maxAntiLagPower}
-                min={0}
-                max={1}
+                label="RPM Limit"
+                value={values.rpmLimit}
+                min={1800}
+                max={12000}
+                step={100}
+                unit="rpm"
+                defaultValue={defaults.rpmLimit}
+                onChange={(v) => onChange({ rpmLimit: v })}
+              />
+              <SliderControl
+                label="RPM Limit Cut Time"
+                value={values.rpmCutTime}
+                min={0.01}
+                max={0.35}
                 step={0.01}
                 decimals={2}
-                unit=""
-                defaultValue={defaults.maxAntiLagPower}
-                hint="0.00 mati · 0.50–0.75 mantap buat drag/rally turbo."
-                onChange={(v) => onChange({ maxAntiLagPower: v })}
+                unit="s"
+                defaultValue={defaults.rpmCutTime}
+                hint="Pendek (0.03–0.05 s) buat limiter rapat & cepat."
+                onChange={(v) => onChange({ rpmCutTime: v })}
               />
-            </>
-          )}
-        </section>
-      </div>
+            </div>
 
-      {/* Boost by Gear panel */}
-      {(isBoosted || values.boostOverride) && (
+            {/* Boost, Wastegate & Turbo Target RPM */}
+            <div>
+              <div className="flex items-center justify-between gap-3 pb-2 border-b border-zinc-700 mb-1">
+                <h3 className="font-display font-semibold text-base text-zinc-100">
+                  Boost, Wastegate & Anti-lag
+                </h3>
+                <label className="inline-flex items-center gap-2 text-xs text-zinc-200 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={values.boostOverride}
+                    onChange={(e) => onChange({ boostOverride: e.target.checked })}
+                    className="accent-orange-500 w-4 h-4 cursor-pointer"
+                  />
+                  Overhaul boost override
+                </label>
+              </div>
+
+              {!isBoosted && !values.boostOverride ? (
+                <p className="text-xs text-zinc-400 py-4 leading-relaxed">
+                  Build kamu disetel sebagai <strong className="text-zinc-200">NA (tanpa turbo)</strong>. Aktifkan toggle <span className="text-orange-400">Overhaul boost override</span> di kanan atas kalau mau menyetel boost, wastegate, dan anti-lag.
+                </p>
+              ) : (
+                <>
+                  <SliderControl
+                    label="Boost Cut"
+                    value={values.boostCutBar}
+                    min={0.3}
+                    max={4.5}
+                    step={0.01}
+                    decimals={2}
+                    unit="Bar"
+                    defaultValue={defaults.boostCutBar}
+                    hint="Set minimal 0.30 Bar di atas puncak boost-by-gear."
+                    onChange={(v) => onChange({ boostCutBar: v })}
+                  />
+                  <SliderControl
+                    label="Wastegate Pressure"
+                    value={values.wastegatePsi}
+                    min={0}
+                    max={60}
+                    step={0.5}
+                    decimals={1}
+                    unit="psi"
+                    defaultValue={defaults.wastegatePsi}
+                    onChange={(v) => onChange({ wastegatePsi: v })}
+                  />
+                  <SliderControl
+                    label="Turbo Target RPM"
+                    value={values.turboTargetRpm}
+                    min={0}
+                    max={180000}
+                    step={1000}
+                    unit="rpm"
+                    defaultValue={defaults.turboTargetRpm}
+                    hint="Sesuaikan spool target pada mod Turbo BeamNG (contoh: 20000 rpm)."
+                    onChange={(v) => onChange({ turboTargetRpm: v })}
+                  />
+                  <SliderControl
+                    label="Max Anti-lag Power"
+                    value={values.maxAntiLagPower}
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    decimals={2}
+                    unit=""
+                    defaultValue={defaults.maxAntiLagPower}
+                    hint={`Skala app 0.00–1.00 (≈ ${antiLagModSec} s pada slider RLS yang memakai satuan s).`}
+                    onChange={(v) => onChange({ maxAntiLagPower: v })}
+                  />
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Boost by Gear panel (visible in Simple mode) */}
+      {ecuMode === 'simple' && (isBoosted || values.boostOverride) && (
         <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-700 mb-4">
             <div>
@@ -249,7 +341,7 @@ export function EngineTab({
                 Boost-by-Gear ({gearCount} Gigi Aktif)
               </h3>
               <p className="text-xs text-zinc-400">
-                Kurangi boost di gigi awal biar ban nggak selip pas launch atau keluar tikungan sempit.
+                Kurangi boost di gigi awal biar ban nggak selip pas launch. Untuk edit RPM map, buka mode <strong className="text-zinc-200">Advanced</strong>.
               </p>
             </div>
             <span className="font-mono tabular-nums text-xs text-zinc-300">
@@ -269,7 +361,7 @@ export function EngineTab({
                 >
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-display font-semibold text-zinc-200">
-                      Gigi {idx + 1}
+                      G{idx + 1}
                     </span>
                     <span
                       className={`font-mono tabular-nums font-semibold ${
@@ -302,52 +394,136 @@ export function EngineTab({
         </section>
       )}
 
-      {/* Decel / Overrun & Afterfire */}
+      {/* Decel / Overrun + Afterfire + Exhaust EQ */}
       <div className="grid xl:grid-cols-2 gap-6">
-        <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5">
-          <h3 className="font-display font-semibold text-base text-zinc-100 pb-2 border-b border-zinc-700 mb-2">
-            Decel / Overrun
-          </h3>
-          <SliderControl
-            label="Extra Fuel saat Lepas Gas"
-            value={values.decelExtraFuelPct}
-            min={0}
-            max={60}
-            step={1}
-            unit="%"
-            defaultValue={defaults.decelExtraFuelPct}
-            onChange={(v) => onChange({ decelExtraFuelPct: v })}
-          />
-          <SliderControl
-            label="Cut Delay"
-            value={values.decelCutDelay}
-            min={0}
-            max={1.5}
-            step={0.05}
-            decimals={2}
-            unit="s"
-            defaultValue={defaults.decelCutDelay}
-            onChange={(v) => onChange({ decelCutDelay: v })}
-          />
-          <SliderControl
-            label="Spark Retard"
-            value={values.decelSparkRetard}
-            min={-40}
-            max={5}
-            step={1}
-            unit="°"
-            defaultValue={defaults.decelSparkRetard}
-            hint="Makin negatif = letupan overrun makin kerasa di knalpot."
-            onChange={(v) => onChange({ decelSparkRetard: v })}
-          />
-        </section>
+        <div className="space-y-6">
+          <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-700">
+              <h3 className="font-display font-semibold text-base text-zinc-100">
+                DECEL (Off-Throttle)
+              </h3>
+              <div className="inline-flex items-center gap-1 p-0.5 rounded bg-[#121215] border border-zinc-700 text-xs">
+                {(['stock', 'off', 'custom'] as DecelMode[]).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => onChange({ decelMode: mode })}
+                    className={`px-2.5 py-1 rounded font-medium capitalize cursor-pointer transition-colors ${
+                      values.decelMode === mode
+                        ? 'bg-zinc-700 text-zinc-100'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {mode}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {values.decelMode === 'stock' && (
+              <p className="text-xs text-zinc-400 py-2">
+                Perilaku lepas gas mengikuti setelan bawaan mesin (Stock). Pilih <strong className="text-zinc-200">Custom</strong> untuk atur Extra Fuel, Cut Delay, dan Spark Retard.
+              </p>
+            )}
+            {values.decelMode === 'off' && (
+              <p className="text-xs text-zinc-400 py-2">
+                Fuel cut agresif saat lepas gas (hemat BBM, minim letupan overrun).
+              </p>
+            )}
+            {values.decelMode === 'custom' && (
+              <div>
+                <SliderControl
+                  label="Extra fuel"
+                  value={values.decelExtraFuelPct}
+                  min={0}
+                  max={200}
+                  step={5}
+                  unit="%"
+                  defaultValue={defaults.decelExtraFuelPct}
+                  hint="0% NONE · 100% normal · 200% DOUBLE."
+                  onChange={(v) => onChange({ decelExtraFuelPct: v })}
+                />
+                <SliderControl
+                  label="Cut delay"
+                  value={values.decelCutDelay}
+                  min={0}
+                  max={2.0}
+                  step={0.05}
+                  decimals={2}
+                  unit="s"
+                  defaultValue={defaults.decelCutDelay}
+                  onChange={(v) => onChange({ decelCutDelay: v })}
+                />
+                <label className="flex items-center gap-2 py-2.5 border-b border-zinc-700/60 text-xs font-medium text-zinc-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={values.decelKeepFueling}
+                    onChange={(e) => onChange({ decelKeepFueling: e.target.checked })}
+                    className="accent-orange-500 w-4 h-4 cursor-pointer"
+                  />
+                  Keep fueling through all decel
+                </label>
+                <SliderControl
+                  label="Spark retard"
+                  value={values.decelSparkRetard}
+                  min={-40}
+                  max={20}
+                  step={1}
+                  unit="°"
+                  defaultValue={defaults.decelSparkRetard}
+                  hint="Di mod Fuel & Ignition tertulis 0°–20° retard; nilai negatif = retard makin kuat."
+                  onChange={(v) => onChange({ decelSparkRetard: v })}
+                />
+              </div>
+            )}
+          </section>
+
+          <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5">
+            <div className="flex items-center gap-2 pb-2 border-b border-zinc-700 mb-2">
+              <Volume2 className="w-4 h-4 text-orange-400" />
+              <h3 className="font-display font-semibold text-base text-zinc-100">
+                Exhaust Sound EQ
+              </h3>
+            </div>
+            <SliderControl
+              label="Metallic"
+              value={values.exhaustMetallicDb}
+              min={-12}
+              max={12}
+              step={1}
+              unit="dB"
+              defaultValue={defaults.exhaustMetallicDb}
+              onChange={(v) => onChange({ exhaustMetallicDb: v })}
+            />
+            <SliderControl
+              label="Resonance"
+              value={values.exhaustResonanceDb}
+              min={-12}
+              max={12}
+              step={1}
+              unit="dB"
+              defaultValue={defaults.exhaustResonanceDb}
+              onChange={(v) => onChange({ exhaustResonanceDb: v })}
+            />
+            <SliderControl
+              label="Timbre"
+              value={values.exhaustTimbreDb}
+              min={-12}
+              max={12}
+              step={1}
+              unit="dB"
+              defaultValue={defaults.exhaustTimbreDb}
+              onChange={(v) => onChange({ exhaustTimbreDb: v })}
+            />
+          </section>
+        </div>
 
         <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5">
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-700 mb-2">
             <div className="flex items-center gap-2">
               <Flame className="w-4 h-4 text-orange-400" />
               <h3 className="font-display font-semibold text-base text-zinc-100">
-                Afterfire (Pops & Bangs)
+                Afterfire (Amount, Time & Volume)
               </h3>
             </div>
             <div className="relative flex items-center gap-2">
@@ -373,8 +549,9 @@ export function EngineTab({
             label="Instant Afterfire Amount"
             value={values.afterfireInstantAmt}
             min={0}
-            max={100}
-            step={1}
+            max={20}
+            step={0.1}
+            decimals={1}
             unit="%"
             defaultValue={defaults.afterfireInstantAmt}
             onChange={(v) => onChange({ afterfireInstantAmt: v })}
@@ -383,33 +560,57 @@ export function EngineTab({
             label="Sustained Afterfire Amount"
             value={values.afterfireSustainedAmt}
             min={0}
-            max={100}
-            step={1}
+            max={20}
+            step={0.1}
+            decimals={1}
             unit="%"
             defaultValue={defaults.afterfireSustainedAmt}
             onChange={(v) => onChange({ afterfireSustainedAmt: v })}
           />
           <SliderControl
-            label="Afterfire Time"
+            label="Sustained Afterfire Time"
             value={values.afterfireTime}
             min={0}
-            max={2.0}
-            step={0.05}
-            decimals={2}
-            unit="s"
+            max={5}
+            step={0.1}
+            decimals={1}
+            unit="%"
             defaultValue={defaults.afterfireTime}
+            hint="Sesuai tampilan UI BeamNG yang memakai satuan % (contoh: 1.8%)."
             onChange={(v) => onChange({ afterfireTime: v })}
           />
           <SliderControl
-            label="Afterfire Volume"
+            label="Instant Afterfire Volume"
             value={values.afterfireVolume}
             min={0}
-            max={2.0}
-            step={0.05}
-            decimals={2}
-            unit="×"
+            max={5}
+            step={0.1}
+            decimals={1}
+            unit="%"
             defaultValue={defaults.afterfireVolume}
             onChange={(v) => onChange({ afterfireVolume: v })}
+          />
+          <SliderControl
+            label="Shift Afterfire Volume"
+            value={values.afterfireShiftVolume}
+            min={0}
+            max={5}
+            step={0.1}
+            decimals={1}
+            unit="%"
+            defaultValue={defaults.afterfireShiftVolume}
+            onChange={(v) => onChange({ afterfireShiftVolume: v })}
+          />
+          <SliderControl
+            label="Sustained Afterfire Volume"
+            value={values.afterfireSustainedVolume}
+            min={0}
+            max={5}
+            step={0.1}
+            decimals={1}
+            unit="%"
+            defaultValue={defaults.afterfireSustainedVolume}
+            onChange={(v) => onChange({ afterfireSustainedVolume: v })}
           />
         </section>
       </div>

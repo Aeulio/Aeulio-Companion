@@ -188,7 +188,7 @@ export function AlignmentTab({
 
         <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5">
           <h3 className="font-display font-semibold text-base text-zinc-100 pb-2 border-b border-zinc-700 mb-2">
-            Poros Belakang & Rem
+            Poros Belakang (Rear Alignment)
           </h3>
           <SliderControl
             label="Camber Adjust Belakang"
@@ -238,6 +238,28 @@ export function AlignmentTab({
             idealMax={bands.toeAdjustRear.idealMax}
             onChange={(v) => onChange({ toeAdjustRear: v })}
           />
+        </section>
+      </div>
+
+      {/* Brakes & Chassis section matching BeamNG Tuning menu */}
+      <div className="grid xl:grid-cols-2 gap-6">
+        <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5">
+          <h3 className="font-display font-semibold text-base text-zinc-100 pb-2 border-b border-zinc-700 mb-2">
+            Brakes (Rem)
+          </h3>
+          <SliderControl
+            label="Front/Rear Bias"
+            value={values.brakeBiasFrontPct}
+            min={bands.brakeBiasFrontPct.min}
+            max={bands.brakeBiasFrontPct.max}
+            step={1}
+            unit="%"
+            defaultValue={defaults.brakeBiasFrontPct}
+            idealMin={bands.brakeBiasFrontPct.idealMin}
+            idealMax={bands.brakeBiasFrontPct.idealMax}
+            hint="Porsi gaya rem ke depan (70% = 70 depan / 30 belakang)."
+            onChange={(v) => onChange({ brakeBiasFrontPct: v })}
+          />
           <SliderControl
             label="Brake Force Multiplier"
             value={values.brakeForcePct}
@@ -250,6 +272,23 @@ export function AlignmentTab({
             idealMax={bands.brakeForcePct.idealMax}
             hint="Di atas 118% rawan lock-up kalau tanpa ABS."
             onChange={(v) => onChange({ brakeForcePct: v })}
+          />
+        </section>
+
+        <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5">
+          <h3 className="font-display font-semibold text-base text-zinc-100 pb-2 border-b border-zinc-700 mb-2">
+            Chassis (Force Feedback)
+          </h3>
+          <SliderControl
+            label="Setup-Specific Force Feedback Multiplier"
+            value={values.ffbMultiplierPct}
+            min={20}
+            max={200}
+            step={5}
+            unit="%"
+            defaultValue={defaults.ffbMultiplierPct}
+            hint="Atur berat umpan balik setir khusus konfigurasi mobil ini (default 100%)."
+            onChange={(v) => onChange({ ffbMultiplierPct: v })}
           />
         </section>
       </div>

@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
-import { RotateCcw, Truck } from 'lucide-react';
+import { RotateCcw, Sliders, Truck } from 'lucide-react';
 import {
   GEAR_COUNT_OPTIONS,
   TRANSMISSION_TYPE_OPTIONS,
 } from '../data/presets';
 import {
+  DifferentialTune,
   GearCount,
   TransmissionTune,
   TransmissionType,
@@ -16,19 +17,26 @@ import {
   calcTireCircumferenceFromSpec,
   resizeGearRatios,
 } from '../utils/physics';
+import { SliderControl } from './SliderControl';
 
 interface TransmissionTabProps {
   setup: VehicleSetup;
   values: TransmissionTune;
   defaults: TransmissionTune;
+  differentials: DifferentialTune;
+  defaultDifferentials: DifferentialTune;
   onChange: (patch: Partial<TransmissionTune>) => void;
+  onChangeDifferentials: (patch: Partial<DifferentialTune>) => void;
   onReset: () => void;
 }
 
 export function TransmissionTab({
   setup,
   values,
+  differentials,
+  defaultDifferentials,
   onChange,
+  onChangeDifferentials,
   onReset,
 }: TransmissionTabProps) {
   const [tireWidth, setTireWidth] = useState(245);
@@ -102,7 +110,7 @@ export function TransmissionTab({
   const chartW = 720;
   const chartH = 220;
   const padL = 52;
-  const padR = 16;
+  const padR = 36;
   const padT = 18;
   const padB = 34;
   const plotW = chartW - padL - padR;
@@ -133,7 +141,7 @@ export function TransmissionTab({
 
       {/* Selector panel */}
       <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5 space-y-5">
-        <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid md:grid-cols-2 lg:grid-cols-5 gap-4">
           <div>
             <label htmlFor="trans-type-select" className="block text-xs font-medium text-zinc-300 mb-1.5">
               Jenis Transmisi
@@ -184,6 +192,25 @@ export function TransmissionTab({
               onChange={(e) => {
                 const v = Number(e.target.value);
                 if (Number.isFinite(v) && v > 0) onChange({ finalDrive: v });
+              }}
+              className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 text-sm font-mono tabular-nums text-zinc-100 focus:border-orange-500 outline-none"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="reverse-ratio-input" className="block text-xs font-medium text-zinc-300 mb-1.5">
+              Reverse Gear Ratio
+            </label>
+            <input
+              id="reverse-ratio-input"
+              type="number"
+              step={0.05}
+              min={1.0}
+              max={8.0}
+              value={values.reverseRatio}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v) && v > 0) onChange({ reverseRatio: Number(v.toFixed(2)) });
               }}
               className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 text-sm font-mono tabular-nums text-zinc-100 focus:border-orange-500 outline-none"
             />
@@ -633,9 +660,200 @@ export function TransmissionTab({
                   </td>
                 </tr>
               ))}
+              <tr className="hover:bg-zinc-700/30 bg-[#18181b]/40">
+                <td className="py-2 px-4 font-display font-semibold text-zinc-300">
+                  R (Reverse)
+                </td>
+                <td className="py-2 px-4">
+                  <input
+                    type="number"
+                    aria-label="Rasio Gigi Reverse"
+                    step={0.05}
+                    min={1.0}
+                    max={8.0}
+                    value={values.reverseRatio}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v > 0) onChange({ reverseRatio: Number(v.toFixed(2)) });
+                    }}
+                    className="w-20 h-7 px-2 rounded bg-[#121215] border border-zinc-700 text-zinc-100 focus:border-orange-500 outline-none"
+                  />
+                </td>
+                <td className="py-2 px-4 text-right text-zinc-400">
+                  {values.reverseRatio.toFixed(2)}
+                </td>
+                <td className="py-2 px-4 text-right text-zinc-500">—</td>
+                <td className="py-2 px-4 text-right text-zinc-500">—</td>
+                <td className="py-2 px-4 text-right text-zinc-500">Gigi mundur</td>
+              </tr>
             </tbody>
           </table>
         </div>
+      </section>
+
+      {/* Race / Adjustable Differentials */}
+      <section className="bg-[#27272a] border border-zinc-700 rounded-md p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-700">
+          <div className="flex items-start gap-2.5">
+            <Sliders className="w-4 h-4 text-orange-400 shrink-0 mt-0.5" />
+            <div>
+              <h3 className="font-display font-semibold text-base text-zinc-100">
+                Differentials (Race / Adjustable LSD) — {setup.drivetrain.toUpperCase()}
+              </h3>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                {setup.drivetrain === 'awd' || setup.drivetrain === '4wd'
+                  ? 'Aktifkan jika mobil sudah dipasang Race / Adjustable Differential di BeamNG. Diff standar (non-race) tidak punya slider custom.'
+                  : 'Opsional untuk FWD/RWD — nyalakan hanya jika mobil sudah pakai Race LSD yang bisa disetel manual.'}
+              </p>
+            </div>
+          </div>
+
+          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded bg-[#121215] border border-zinc-700 text-xs font-medium text-zinc-100 cursor-pointer select-none shrink-0">
+            <input
+              type="checkbox"
+              checked={differentials.hasRaceDiff}
+              onChange={(e) => onChangeDifferentials({ hasRaceDiff: e.target.checked })}
+              className="accent-orange-500 w-4 h-4 cursor-pointer"
+            />
+            Pakai Race Differential
+          </label>
+        </div>
+
+        {!differentials.hasRaceDiff ? (
+          <div className="bg-[#121215] border border-zinc-700 rounded-md p-4 text-xs text-zinc-300 leading-relaxed">
+            <strong className="text-zinc-100">Slider differential disembunyikan</strong> karena opsi Race Differential belum aktif.
+            {setup.drivetrain === 'awd' || setup.drivetrain === '4wd'
+              ? ` Pada mobil ${setup.drivetrain.toUpperCase()} standar tanpa Race Differential, BeamNG memang tidak menyediakan pengaturan custom tuning differential (Base Torque Split, Power/Coast Lock, Pre-load). Pasang part Race Differential dulu lalu aktifkan toggle di atas.`
+              : ` Mobil ${setup.drivetrain.toUpperCase()} bawaan pabrik sering kali belum memakai LSD adjustable. Kalau di BeamNG sudah kamu ganti ke Race LSD, nyalakan toggle di atas.`}
+          </div>
+        ) : (
+          <div className="grid md:grid-cols-2 2xl:grid-cols-3 gap-5">
+            {(setup.drivetrain === 'awd' || setup.drivetrain === '4wd') && (
+              <div className="bg-[#18181b] border border-zinc-700/80 rounded-md p-4">
+                <h4 className="font-display font-semibold text-sm text-orange-400 pb-2 border-b border-zinc-700 mb-1">
+                  {setup.drivetrain === '4wd' ? 'Center / Transfer Case Diff' : 'Center Differential'}
+                </h4>
+                <SliderControl
+                  label="Base Torque Split"
+                  value={differentials.centerTorqueSplitPct}
+                  min={0}
+                  max={100}
+                  step={1}
+                  unit="%"
+                  defaultValue={defaultDifferentials.centerTorqueSplitPct}
+                  hint="Makin tinggi = torsi lebih condong ke belakang (contoh: 65%)."
+                  onChange={(v) => onChangeDifferentials({ centerTorqueSplitPct: v })}
+                />
+                <SliderControl
+                  label="Power Lock Rate"
+                  value={differentials.centerPowerLockPct}
+                  min={0}
+                  max={100}
+                  step={1}
+                  unit="%"
+                  defaultValue={defaultDifferentials.centerPowerLockPct}
+                  onChange={(v) => onChangeDifferentials({ centerPowerLockPct: v })}
+                />
+                <SliderControl
+                  label="Coast Lock Rate"
+                  value={differentials.centerCoastLockPct}
+                  min={0}
+                  max={100}
+                  step={1}
+                  unit="%"
+                  defaultValue={defaultDifferentials.centerCoastLockPct}
+                  onChange={(v) => onChangeDifferentials({ centerCoastLockPct: v })}
+                />
+                <SliderControl
+                  label="Pre-load Torque"
+                  value={differentials.centerPreloadNm}
+                  min={0}
+                  max={400}
+                  step={5}
+                  unit="N/m"
+                  defaultValue={defaultDifferentials.centerPreloadNm}
+                  onChange={(v) => onChangeDifferentials({ centerPreloadNm: v })}
+                />
+              </div>
+            )}
+
+            {(setup.drivetrain === 'awd' || setup.drivetrain === '4wd' || setup.drivetrain === 'fwd') && (
+              <div className="bg-[#18181b] border border-zinc-700/80 rounded-md p-4">
+                <h4 className="font-display font-semibold text-sm text-zinc-100 pb-2 border-b border-zinc-700 mb-1">
+                  Front Differential
+                </h4>
+                <SliderControl
+                  label="Power Lock Rate"
+                  value={differentials.frontPowerLockPct}
+                  min={0}
+                  max={100}
+                  step={1}
+                  unit="%"
+                  defaultValue={defaultDifferentials.frontPowerLockPct}
+                  onChange={(v) => onChangeDifferentials({ frontPowerLockPct: v })}
+                />
+                <SliderControl
+                  label="Coast Lock Rate"
+                  value={differentials.frontCoastLockPct}
+                  min={0}
+                  max={100}
+                  step={1}
+                  unit="%"
+                  defaultValue={defaultDifferentials.frontCoastLockPct}
+                  onChange={(v) => onChangeDifferentials({ frontCoastLockPct: v })}
+                />
+                <SliderControl
+                  label="Pre-load Torque"
+                  value={differentials.frontPreloadNm}
+                  min={0}
+                  max={400}
+                  step={5}
+                  unit="N/m"
+                  defaultValue={defaultDifferentials.frontPreloadNm}
+                  onChange={(v) => onChangeDifferentials({ frontPreloadNm: v })}
+                />
+              </div>
+            )}
+
+            {(setup.drivetrain === 'awd' || setup.drivetrain === '4wd' || setup.drivetrain === 'rwd') && (
+              <div className="bg-[#18181b] border border-zinc-700/80 rounded-md p-4">
+                <h4 className="font-display font-semibold text-sm text-zinc-100 pb-2 border-b border-zinc-700 mb-1">
+                  Rear Differential
+                </h4>
+                <SliderControl
+                  label="Power Lock Rate"
+                  value={differentials.rearPowerLockPct}
+                  min={0}
+                  max={100}
+                  step={1}
+                  unit="%"
+                  defaultValue={defaultDifferentials.rearPowerLockPct}
+                  onChange={(v) => onChangeDifferentials({ rearPowerLockPct: v })}
+                />
+                <SliderControl
+                  label="Coast Lock Rate"
+                  value={differentials.rearCoastLockPct}
+                  min={0}
+                  max={100}
+                  step={1}
+                  unit="%"
+                  defaultValue={defaultDifferentials.rearCoastLockPct}
+                  onChange={(v) => onChangeDifferentials({ rearCoastLockPct: v })}
+                />
+                <SliderControl
+                  label="Pre-load Torque"
+                  value={differentials.rearPreloadNm}
+                  min={0}
+                  max={400}
+                  step={5}
+                  unit="N/m"
+                  defaultValue={defaultDifferentials.rearPreloadNm}
+                  onChange={(v) => onChangeDifferentials({ rearPreloadNm: v })}
+                />
+              </div>
+            )}
+          </div>
+        )}
       </section>
     </div>
   );

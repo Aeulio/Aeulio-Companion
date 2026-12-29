@@ -42,7 +42,7 @@ import {
 import { createDefaultDragLab } from './utils/dragBenchmark';
 import { getGoalLabTabLabel } from './utils/goalBenchmark';
 import { evaluateMechanicAdvice } from './utils/mechanicEngine';
-import { applyTuningPatch } from './utils/tuningMerge';
+import { applyTuningPatch, hydrateTuningState } from './utils/tuningMerge';
 
 const STORAGE_KEY = 'beamng_rls_mechanic_companion_v1';
 
@@ -85,10 +85,11 @@ function loadInitialState(): SavedPayload & { dragLab: DragLabState } {
     if (raw) {
       const parsed = JSON.parse(raw) as SavedPayload;
       if (parsed?.setup && parsed?.tune) {
+        const defaults = createDefaultPreset(parsed.setup);
         return {
           onboarded: autostart ? true : Boolean(parsed.onboarded),
           setup: parsed.setup,
-          tune: parsed.tune,
+          tune: hydrateTuningState(parsed.tune, defaults),
           dragLab: parsed.dragLab ?? createDefaultDragLab(),
         };
       }
@@ -451,10 +452,7 @@ export default function App() {
                 defaults={defaults.engine}
                 gearCount={tune.transmission.gearCount}
                 onChange={(patch) =>
-                  setTune((prev) => ({
-                    ...prev,
-                    engine: { ...prev.engine, ...patch },
-                  }))
+                  setTune((prev) => applyTuningPatch(prev, { engine: patch }))
                 }
                 onReset={() => {
                   setTune((prev) => ({
@@ -462,6 +460,7 @@ export default function App() {
                     engine: {
                       ...defaults.engine,
                       boostByGear: [...defaults.engine.boostByGear],
+                      boostByRpm: [...defaults.engine.boostByRpm],
                     },
                   }));
                   showToast('Mesin & RLS direset ke nilai default.');
@@ -474,8 +473,13 @@ export default function App() {
                 setup={setup}
                 values={tune.transmission}
                 defaults={defaults.transmission}
+                differentials={tune.differentials}
+                defaultDifferentials={defaults.differentials}
                 onChange={(patch) =>
                   setTune((prev) => applyTuningPatch(prev, { transmission: patch }))
+                }
+                onChangeDifferentials={(patch) =>
+                  setTune((prev) => applyTuningPatch(prev, { differentials: patch }))
                 }
                 onReset={() => {
                   setTune((prev) => ({
@@ -485,8 +489,9 @@ export default function App() {
                       gearRatios: [...defaults.transmission.gearRatios],
                       heavyTruck: { ...defaults.transmission.heavyTruck },
                     },
+                    differentials: { ...defaults.differentials },
                   }));
-                  showToast('Transmisi & rasio gigi direset ke nilai default.');
+                  showToast('Transmisi, rasio gigi, & differential direset ke nilai default.');
                 }}
               />
             )}

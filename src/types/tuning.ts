@@ -76,6 +76,8 @@ export interface SuspensionTune {
   heightRear: number; // +m
   tirePressureFront: number; // PSI
   tirePressureRear: number; // PSI
+  wheelOffsetFront: number; // +m
+  wheelOffsetRear: number; // +m
 }
 
 export interface AlignmentTune {
@@ -88,26 +90,55 @@ export interface AlignmentTune {
   toeTrimRear: number; // %
   toeAdjustFront: number; // %
   toeAdjustRear: number; // %
+  brakeBiasFrontPct: number; // % (Front/Rear Bias)
   brakeForcePct: number; // %
+  ffbMultiplierPct: number; // % (Setup-Specific Force Feedback Multiplier)
 }
+
+export interface DifferentialTune {
+  hasRaceDiff: boolean; // Aktif hanya jika mobil memakai Race / Adjustable Differential
+  centerTorqueSplitPct: number; // % (rear bias di Center Diff, AWD/4WD)
+  centerPowerLockPct: number; // %
+  centerCoastLockPct: number; // %
+  centerPreloadNm: number; // N/m
+  frontPowerLockPct: number; // %
+  frontCoastLockPct: number; // %
+  frontPreloadNm: number; // N/m
+  rearPowerLockPct: number; // %
+  rearCoastLockPct: number; // %
+  rearPreloadNm: number; // N/m
+}
+
+export type DecelMode = 'stock' | 'off' | 'custom';
+export type BoostControlMode = 'per_gear' | 'rpm_map';
 
 export interface EngineTune {
   targetAfr: number; // AFR (Simple Mode)
   ignitionTimingDeg: number; // °
   boostOverride: boolean;
+  boostControlMode: BoostControlMode;
   boostByGear: number[]; // Bar per gear
+  boostByRpm: number[]; // Bar across RPM breakpoints (6 points)
   boostCutBar: number; // Bar
   wastegatePsi: number; // PSI
+  turboTargetRpm: number; // RPM (mod Turbo / RLS)
   rpmLimit: number; // RPM
   rpmCutTime: number; // s
+  decelMode: DecelMode;
   decelExtraFuelPct: number; // %
   decelCutDelay: number; // s
+  decelKeepFueling: boolean;
   decelSparkRetard: number; // °
-  afterfireInstantAmt: number; // 0-100
-  afterfireSustainedAmt: number; // 0-100
-  afterfireTime: number; // s
-  afterfireVolume: number; // 0-2
-  maxAntiLagPower: number; // 0-1
+  afterfireInstantAmt: number; // %
+  afterfireSustainedAmt: number; // %
+  afterfireTime: number; // s / % (sesuai label UI mod BeamNG)
+  afterfireVolume: number; // % (Instant Afterfire Volume)
+  afterfireShiftVolume: number; // % (Shift Afterfire Volume)
+  afterfireSustainedVolume: number; // % (Sustained Afterfire Volume)
+  maxAntiLagPower: number; // 0-1 (skala internal app)
+  exhaustMetallicDb: number; // dB
+  exhaustResonanceDb: number; // dB
+  exhaustTimbreDb: number; // dB
 }
 
 export interface HeavyTruckOptions {
@@ -123,6 +154,7 @@ export interface TransmissionTune {
   type: TransmissionType;
   gearCount: GearCount;
   finalDrive: number;
+  reverseRatio: number; // :1
   tireCircumferenceM: number; // meters
   redlineRpm: number;
   shiftRpm: number;
@@ -135,6 +167,7 @@ export interface TransmissionTune {
 export interface TuningState {
   suspension: SuspensionTune;
   alignment: AlignmentTune;
+  differentials: DifferentialTune;
   engine: EngineTune;
   transmission: TransmissionTune;
 }
@@ -142,6 +175,7 @@ export interface TuningState {
 export type PartialTuningPatch = {
   suspension?: Partial<SuspensionTune>;
   alignment?: Partial<AlignmentTune>;
+  differentials?: Partial<DifferentialTune>;
   engine?: Partial<EngineTune>;
   transmission?: Partial<Omit<TransmissionTune, 'heavyTruck'>> & {
     heavyTruck?: Partial<HeavyTruckOptions>;

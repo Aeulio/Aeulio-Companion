@@ -288,6 +288,18 @@ export function SuspensionTab({
             idealMax={bands.tirePressureFront.idealMax}
             onChange={(v) => onChange({ tirePressureFront: v })}
           />
+          <SliderControl
+            label="Wheel Offset Depan"
+            value={values.wheelOffsetFront}
+            min={-0.08}
+            max={0.1}
+            step={0.005}
+            decimals={3}
+            unit="+m"
+            defaultValue={defaults.wheelOffsetFront}
+            hint="Lebar jejak roda depan (+ = lebih keluar fender)."
+            onChange={(v) => onChange({ wheelOffsetFront: v })}
+          />
         </section>
 
         {/* BELAKANG */}
@@ -356,6 +368,18 @@ export function SuspensionTab({
             idealMin={bands.tirePressureRear.idealMin}
             idealMax={bands.tirePressureRear.idealMax}
             onChange={(v) => onChange({ tirePressureRear: v })}
+          />
+          <SliderControl
+            label="Wheel Offset Belakang"
+            value={values.wheelOffsetRear}
+            min={-0.08}
+            max={0.1}
+            step={0.005}
+            decimals={3}
+            unit="+m"
+            defaultValue={defaults.wheelOffsetRear}
+            hint="Lebar jejak roda belakang (+ = lebih keluar fender)."
+            onChange={(v) => onChange({ wheelOffsetRear: v })}
           />
         </section>
       </div>

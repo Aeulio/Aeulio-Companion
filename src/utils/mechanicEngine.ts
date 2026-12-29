@@ -34,7 +34,7 @@ export function evaluateMechanicAdvice(
 ): MechanicAdvice[] {
   const advice: MechanicAdvice[] = [];
   const bands = getGoalTargetBands(setup.goal, setup.drivetrain);
-  const { suspension: sus, alignment: aln, engine: eng, transmission: tr } = tune;
+  const { suspension: sus, alignment: aln, differentials: diff, engine: eng, transmission: tr } = tune;
   const gText = goalLabel(setup.goal);
   const isBoosted =
     setup.aspiration === 'turbo' ||
@@ -250,7 +250,7 @@ export function evaluateMechanicAdvice(
     });
   }
 
-  // 7. BRAKE FORCE
+  // 7. BRAKE FORCE & BIAS
   if (aln.brakeForcePct > 118) {
     advice.push({
       id: 'brake-overboost',
@@ -263,6 +263,89 @@ export function evaluateMechanicAdvice(
       fixLabel: 'Terapkan Saran Mekanik',
       patch: { alignment: { brakeForcePct: 102 } },
     });
+  }
+
+  const biasMid = Math.round((bands.brakeBiasFrontPct.idealMin + bands.brakeBiasFrontPct.idealMax) / 2);
+  if (aln.brakeBiasFrontPct < bands.brakeBiasFrontPct.idealMin - 5) {
+    advice.push({
+      id: 'brake-bias-rear-heavy',
+      severity: 'warning',
+      category: 'alignment',
+      title: 'Brake bias terlalu ke belakang',
+      message: `Front/Rear Bias ${aln.brakeBiasFrontPct}% bikin pantat mobil gampang ngunci & melintir pas hard braking. Naikkin bias depan ke ${bands.brakeBiasFrontPct.idealMin}–${bands.brakeBiasFrontPct.idealMax}%.`,
+      currentText: `${aln.brakeBiasFrontPct}%`,
+      targetText: `${biasMid}%`,
+      fixLabel: 'Terapkan Saran Mekanik',
+      patch: { alignment: { brakeBiasFrontPct: biasMid } },
+    });
+  } else if (aln.brakeBiasFrontPct > bands.brakeBiasFrontPct.idealMax + 6) {
+    advice.push({
+      id: 'brake-bias-front-heavy',
+      severity: 'warning',
+      category: 'alignment',
+      title: 'Brake bias terlalu berat ke depan',
+      message: `Front/Rear Bias ${aln.brakeBiasFrontPct}% bikin rem depan cepat lock-up sementara rem belakang nganggur. Seimbangkan ke ${bands.brakeBiasFrontPct.idealMin}–${bands.brakeBiasFrontPct.idealMax}%.`,
+      currentText: `${aln.brakeBiasFrontPct}%`,
+      targetText: `${biasMid}%`,
+      fixLabel: 'Terapkan Saran Mekanik',
+      patch: { alignment: { brakeBiasFrontPct: biasMid } },
+    });
+  }
+
+  // 7B. RACE DIFFERENTIAL (hanya jika Race / Adjustable Differential terpasang)
+  if (diff && diff.hasRaceDiff) {
+    const isAllWheelDiff = setup.drivetrain === 'awd' || setup.drivetrain === '4wd';
+    if (isAllWheelDiff && setup.goal === 'drift' && diff.centerTorqueSplitPct < 70) {
+      advice.push({
+        id: 'diff-center-drift-split',
+        severity: 'warning',
+        category: 'transmission',
+        title: 'Torque split center diff kurang ke belakang buat drift',
+        message: `Center Base Torque Split ${diff.centerTorqueSplitPct}% masih terlalu netral buat drift. Geser ke 75–85% biar tenaga dominan ke roda belakang tapi depan tetap bantu narik sudut.`,
+        currentText: `${diff.centerTorqueSplitPct}%`,
+        targetText: '80%',
+        fixLabel: 'Terapkan Saran Mekanik',
+        patch: { differentials: { centerTorqueSplitPct: 80 } },
+      });
+    } else if (isAllWheelDiff && setup.goal === 'rally' && diff.centerTorqueSplitPct > 72) {
+      advice.push({
+        id: 'diff-center-rally-split',
+        severity: 'warning',
+        category: 'transmission',
+        title: 'Torque split terlalu belakang buat rally/off-road',
+        message: `Di tanah/gravel, Base Torque Split ${diff.centerTorqueSplitPct}% gampang bikin oversteer liar. Tarik lebih seimbang ke ~50–60%.`,
+        currentText: `${diff.centerTorqueSplitPct}%`,
+        targetText: '55%',
+        fixLabel: 'Terapkan Saran Mekanik',
+        patch: { differentials: { centerTorqueSplitPct: 55 } },
+      });
+    } else if (isAllWheelDiff && setup.goal === 'drag' && diff.centerPowerLockPct < 30) {
+      advice.push({
+        id: 'diff-center-drag-lock',
+        severity: 'warning',
+        category: 'transmission',
+        title: 'Center Power Lock kurang menggigit buat launch drag',
+        message: `Power Lock Rate center diff (${diff.centerPowerLockPct}%) agak longgar buat launch ${setup.drivetrain.toUpperCase()} bertenaga besar. Naikkin ke 35–55% biar torsi nggak bocor.`,
+        currentText: `${diff.centerPowerLockPct}%`,
+        targetText: '40%',
+        fixLabel: 'Terapkan Saran Mekanik',
+        patch: { differentials: { centerPowerLockPct: 40 } },
+      });
+    }
+
+    if (setup.drivetrain !== 'fwd' && setup.goal === 'drift' && diff.rearPowerLockPct < 65) {
+      advice.push({
+        id: 'diff-rear-drift-lock',
+        severity: 'warning',
+        category: 'transmission',
+        title: 'Rear Power Lock kurang ngunci untuk drift',
+        message: `Rear Power Lock Rate ${diff.rearPowerLockPct}% bisa bikin tenaga lari ke satu ban belakang doang. Naikkin ke 75–95% & preload ~160–200 N/m biar slide konsisten.`,
+        currentText: `${diff.rearPowerLockPct}%`,
+        targetText: '85%',
+        fixLabel: 'Terapkan Saran Mekanik',
+        patch: { differentials: { rearPowerLockPct: 85, rearPreloadNm: 180 } },
+      });
+    }
   }
 
   // 8. ENGINE MANAGEMENT (kecuali EV)

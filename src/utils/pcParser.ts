@@ -75,6 +75,10 @@ export function parseBeamNgPcJson(
     if (!patch.alignment) patch.alignment = {};
     return patch.alignment;
   };
+  const ensureDiff = () => {
+    if (!patch.differentials) patch.differentials = { hasRaceDiff: true };
+    return patch.differentials;
+  };
   const ensureEng = () => {
     if (!patch.engine) patch.engine = {};
     return patch.engine;
@@ -158,10 +162,65 @@ export function parseBeamNgPcJson(
     } else if (lower.includes('toe') && lower.includes('_r')) {
       ensureAln().toeAdjustRear = Number(val.toFixed(2));
       matchedFields.push({ label: 'Toe Belakang', rawKey: key, rawValue: val, mappedValue: `${val.toFixed(2)}%` });
+    } else if (lower.includes('wheeloffset') && lower.endsWith('_f')) {
+      ensureSus().wheelOffsetFront = Number(val.toFixed(3));
+      matchedFields.push({ label: 'Wheel Offset Depan', rawKey: key, rawValue: val, mappedValue: `${val.toFixed(3)} +m` });
+    } else if (lower.includes('wheeloffset') && lower.endsWith('_r')) {
+      ensureSus().wheelOffsetRear = Number(val.toFixed(3));
+      matchedFields.push({ label: 'Wheel Offset Belakang', rawKey: key, rawValue: val, mappedValue: `${val.toFixed(3)} +m` });
+    } else if (lower.includes('brakebias')) {
+      const pct = val <= 1.2 ? Math.round(val * 100) : Math.round(val);
+      ensureAln().brakeBiasFrontPct = pct;
+      matchedFields.push({ label: 'Brake Bias Depan/Belakang', rawKey: key, rawValue: val, mappedValue: `${pct}%` });
     } else if (lower.includes('brakestrength') || lower.includes('brakeforce')) {
       const pct = val <= 2.5 ? Math.round(val * 100) : Math.round(val);
       ensureAln().brakeForcePct = pct;
       matchedFields.push({ label: 'Brake Force', rawKey: key, rawValue: val, mappedValue: `${pct}%` });
+    } else if (lower.includes('ffb') && lower.includes('coef')) {
+      const pct = val <= 3 ? Math.round(val * 100) : Math.round(val);
+      ensureAln().ffbMultiplierPct = pct;
+      matchedFields.push({ label: 'FFB Multiplier', rawKey: key, rawValue: val, mappedValue: `${pct}%` });
+    } else if (lower.includes('difftorquesplit')) {
+      const pct = val <= 1.2 ? Math.round(val * 100) : Math.round(val);
+      ensureDiff().centerTorqueSplitPct = pct;
+      matchedFields.push({ label: 'Center Diff Torque Split', rawKey: key, rawValue: val, mappedValue: `${pct}%` });
+    } else if (lower.includes('lsdpreload') && (lower.includes('_c') || lower.includes('center'))) {
+      ensureDiff().centerPreloadNm = Math.round(val);
+      matchedFields.push({ label: 'Center Diff Pre-load', rawKey: key, rawValue: val, mappedValue: `${Math.round(val)} N/m` });
+    } else if (lower.includes('lsdpreload') && lower.includes('_f')) {
+      ensureDiff().frontPreloadNm = Math.round(val);
+      matchedFields.push({ label: 'Front Diff Pre-load', rawKey: key, rawValue: val, mappedValue: `${Math.round(val)} N/m` });
+    } else if (lower.includes('lsdpreload') && lower.includes('_r')) {
+      ensureDiff().rearPreloadNm = Math.round(val);
+      matchedFields.push({ label: 'Rear Diff Pre-load', rawKey: key, rawValue: val, mappedValue: `${Math.round(val)} N/m` });
+    } else if (lower.includes('lsdlockcoefrev') || (lower.includes('coastlock') && lower.includes('diff'))) {
+      const pct = val <= 1.2 ? Math.round(val * 100) : Math.round(val);
+      if (lower.includes('_f')) {
+        ensureDiff().frontCoastLockPct = pct;
+        matchedFields.push({ label: 'Front Coast Lock', rawKey: key, rawValue: val, mappedValue: `${pct}%` });
+      } else if (lower.includes('_c') || lower.includes('center')) {
+        ensureDiff().centerCoastLockPct = pct;
+        matchedFields.push({ label: 'Center Coast Lock', rawKey: key, rawValue: val, mappedValue: `${pct}%` });
+      } else {
+        ensureDiff().rearCoastLockPct = pct;
+        matchedFields.push({ label: 'Rear Coast Lock', rawKey: key, rawValue: val, mappedValue: `${pct}%` });
+      }
+    } else if (lower.includes('lsdlockcoef')) {
+      const pct = val <= 1.2 ? Math.round(val * 100) : Math.round(val);
+      if (lower.includes('_f')) {
+        ensureDiff().frontPowerLockPct = pct;
+        matchedFields.push({ label: 'Front Power Lock', rawKey: key, rawValue: val, mappedValue: `${pct}%` });
+      } else if (lower.includes('_c') || lower.includes('center')) {
+        ensureDiff().centerPowerLockPct = pct;
+        matchedFields.push({ label: 'Center Power Lock', rawKey: key, rawValue: val, mappedValue: `${pct}%` });
+      } else {
+        ensureDiff().rearPowerLockPct = pct;
+        matchedFields.push({ label: 'Rear Power Lock', rawKey: key, rawValue: val, mappedValue: `${pct}%` });
+      }
+    } else if (lower.includes('turbotargetrpm')) {
+      const rpm = Math.round(val);
+      ensureEng().turboTargetRpm = rpm;
+      matchedFields.push({ label: 'Turbo Target RPM', rawKey: key, rawValue: val, mappedValue: `${rpm} RPM` });
     } else if (lower.includes('wastegate')) {
       ensureEng().wastegatePsi = Number(val.toFixed(1));
       ensureEng().boostOverride = true;
@@ -174,6 +233,9 @@ export function parseBeamNgPcJson(
       ensureEng().rpmLimit = rpm;
       ensureTr().redlineRpm = rpm;
       matchedFields.push({ label: 'RPM Limit', rawKey: key, rawValue: val, mappedValue: `${rpm} RPM` });
+    } else if (lower.includes('gear_r')) {
+      ensureTr().reverseRatio = Number(Math.abs(val).toFixed(2));
+      matchedFields.push({ label: 'Reverse Gear Ratio', rawKey: key, rawValue: val, mappedValue: `${Math.abs(val).toFixed(2)} :1` });
     } else if (lower.includes('finaldrive')) {
       ensureTr().finalDrive = Number(val.toFixed(2));
       matchedFields.push({ label: 'Final Drive', rawKey: key, rawValue: val, mappedValue: val.toFixed(2) });
