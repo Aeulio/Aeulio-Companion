@@ -668,7 +668,7 @@ export function TelemetryTab({
 
       {/* SUB-TAB 1: OVERVIEW (matching reference OBD Overview + Tachometer) */}
       {obdTab === 'overview' && (
-        <div className="space-y-5">
+        <div key="obd-overview" className="space-y-5 animate-tab-enter">
           {/* 4 OBD Hero KPI Tiles */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <ObdKpiTile
@@ -821,7 +821,7 @@ export function TelemetryTab({
 
       {/* SUB-TAB 2: ENGINE & ECU + DIAGNOSTICS + LIVE FUEL/BOOST */}
       {obdTab === 'engine' && (
-        <div className="space-y-5">
+        <div key="obd-engine" className="space-y-5 animate-tab-enter">
           {/* Live AFR & Boost vs Cut */}
           <section className="cockpit-card p-5 space-y-4">
             <h3 className="font-display font-semibold text-base text-zinc-100">
@@ -969,7 +969,7 @@ export function TelemetryTab({
 
       {/* SUB-TAB 3: SUSPENSION & TIRES + G-FORCE */}
       {obdTab === 'suspension' && (
-        <div className="space-y-5">
+        <div key="obd-suspension" className="space-y-5 animate-tab-enter">
           <section className="cockpit-card p-5 space-y-4">
             <div>
               <h3 className="font-display font-semibold text-base text-zinc-100">
@@ -1087,7 +1087,7 @@ export function TelemetryTab({
 
       {/* SUB-TAB 4: DRIVETRAIN */}
       {obdTab === 'drivetrain' && (
-        <div className="space-y-4">
+        <div key="obd-drivetrain" className="space-y-4 animate-tab-enter">
           <div className="grid md:grid-cols-2 gap-4">
             <section className="cockpit-card p-5 space-y-3">
               <h3 className="font-display font-bold text-base text-zinc-100">

@@ -58,13 +58,13 @@ export function AppSidebar({
     >
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/65 backdrop-blur-[2px] transition-opacity"
+        className="fixed inset-0 bg-black/65 backdrop-blur-[2px] animate-backdrop-in"
         onClick={onClose}
         aria-hidden="true"
       />
 
       {/* Drawer Panel */}
-      <aside className="relative z-10 w-72 sm:w-80 max-w-[85vw] h-full bg-[#111114] border-r border-zinc-800/90 flex flex-col shadow-2xl">
+      <aside className="relative z-10 w-72 sm:w-80 max-w-[85vw] h-full bg-[#111114] border-r border-zinc-800/90 flex flex-col shadow-2xl animate-sidebar-in">
         {/* Sidebar Header */}
         <div className="h-14 px-4 border-b border-zinc-800/90 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">

@@ -1,14 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  MessageSquareText,
+  ClipboardCheck,
+  MessageCircle,
   OctagonAlert,
   RotateCcw,
   Send,
-  Wrench,
-  X,
+  Trash2,
   Zap,
 } from 'lucide-react';
 import {
@@ -39,12 +39,57 @@ interface MechanicPanelProps {
   onClearAutoTuneLogs?: () => void;
 }
 
+type PanelMode = 'chat' | 'checks';
+
+interface ChatMessage {
+  id: string;
+  sender: 'user' | 'buddy';
+  text: string;
+  timeLabel: string;
+  recommendation?: FeedbackRecommendation;
+  applied?: boolean;
+}
+
 const CATEGORY_LABEL: Record<AdviceCategory, string> = {
   suspension: 'Suspensi & Ban',
   alignment: 'Alignment & Rem',
   engine: 'Mesin & RLS',
   transmission: 'Transmisi',
 };
+
+function formatChatTime(date = new Date()): string {
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function MechanicAvatar({ size = 'md' }: { size?: 'sm' | 'md' }) {
+  const dim = size === 'sm' ? 'w-7 h-7' : 'w-9 h-9';
+  return (
+    <div
+      className={`${dim} rounded-full bg-[#1f1f26] border border-orange-500/60 flex items-center justify-center shrink-0 shadow-[0_0_12px_rgba(249,115,22,0.18)]`}
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 36 36" className="w-[82%] h-[82%]">
+        {/* Pit-crew helmet dome */}
+        <path
+          d="M8 19 C8 11, 28 11, 28 19 L28 24 C28 26, 25 27, 23 27 L13 27 C11 27, 8 26, 8 24 Z"
+          fill="#f97316"
+        />
+        {/* Helmet stripe */}
+        <rect x="16.5" y="12.5" width="3" height="6" rx="1" fill="#fff7ed" opacity="0.9" />
+        {/* Friendly visor */}
+        <rect x="10.5" y="18.5" width="15" height="6.5" rx="3" fill="#121215" />
+        {/* Cute glowing eyes */}
+        <circle cx="15" cy="21.7" r="1.4" fill="#fb923c" />
+        <circle cx="21" cy="21.7" r="1.4" fill="#fb923c" />
+        {/* Headset mic */}
+        <path d="M9 22 L12 26" stroke="#a1a1aa" strokeWidth="1.6" strokeLinecap="round" />
+        <circle cx="12.5" cy="26.2" r="1.2" fill="#e4e4e7" />
+      </svg>
+    </div>
+  );
+}
 
 export function MechanicPanel({
   setup,
@@ -59,31 +104,85 @@ export function MechanicPanel({
   onClearAutoTuneLogs,
 }: MechanicPanelProps) {
   const { lang, t } = useI18n();
+  const en = lang === 'en';
+  const [mode, setMode] = useState<PanelMode>('chat');
   const [filter, setFilter] = useState<'all' | 'issues'>('all');
   const [feedbackInput, setFeedbackInput] = useState('');
-  const [feedbackResult, setFeedbackResult] =
-    useState<FeedbackRecommendation | null>(null);
-  const [feedbackAppliedId, setFeedbackAppliedId] = useState<string | null>(
-    null
-  );
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [isTyping, setIsTyping] = useState(false);
+
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const typingTimerRef = useRef<number | null>(null);
 
   const criticalCount = adviceList.filter((a) => a.severity === 'critical').length;
   const warningCount = adviceList.filter((a) => a.severity === 'warning').length;
+  const issueTotal = criticalCount + warningCount;
   const fixableCount = adviceList.filter((a) => a.patch !== undefined).length;
-  const allOptimal = criticalCount === 0 && warningCount === 0;
+  const allOptimal = issueTotal === 0;
 
   const visible =
     filter === 'issues'
       ? adviceList.filter((a) => a.severity !== 'optimal')
       : adviceList;
 
+  useEffect(() => {
+    return () => {
+      if (typingTimerRef.current) {
+        window.clearTimeout(typingTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (mode === 'chat') {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [messages, isTyping, autoTuneLogs.length, mode]);
+
   const submitFeedbackText = (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
-    const rec = analyzeUserFeedback(trimmed, setup, tune, lang);
-    setFeedbackResult(rec);
-    setFeedbackAppliedId(null);
+
+    const nowLabel = formatChatTime();
+    const userMsg: ChatMessage = {
+      id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      sender: 'user',
+      text: trimmed,
+      timeLabel: nowLabel,
+    };
+
+    setMode('chat');
+    setMessages((prev) => [...prev, userMsg]);
     setFeedbackInput('');
+    setIsTyping(true);
+
+    const rec = analyzeUserFeedback(trimmed, setup, tune, lang);
+
+    if (typingTimerRef.current) {
+      window.clearTimeout(typingTimerRef.current);
+    }
+
+    typingTimerRef.current = window.setTimeout(() => {
+      const replyLead =
+        rec.matchedTopics.length > 0
+          ? en
+            ? `Got it. Checking ${rec.matchedTopics.join(' and ')} on your ${setup.carName}:`
+            : `Siap Bos, aku cek ${rec.matchedTopics.join(' dan ')} di ${setup.carName} kamu:`
+          : en
+            ? `Got it. Here is what stands out on your ${setup.carName}:`
+            : `Oke Bos, buat ${setup.carName} kamu:`;
+
+      const buddyMsg: ChatMessage = {
+        id: `buddy-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        sender: 'buddy',
+        text: `${replyLead} ${rec.reply}`,
+        timeLabel: formatChatTime(),
+        recommendation: rec,
+        applied: false,
+      };
+      setMessages((prev) => [...prev, buddyMsg]);
+      setIsTyping(false);
+    }, 260);
   };
 
   const handleFeedbackSubmit = (e: React.FormEvent) => {
@@ -91,302 +190,425 @@ export function MechanicPanel({
     submitFeedbackText(feedbackInput);
   };
 
+  const markMessageApplied = (msgId: string) => {
+    setMessages((prev) =>
+      prev.map((m) => (m.id === msgId ? { ...m, applied: true } : m))
+    );
+  };
+
+  const greetingText = allOptimal
+    ? en
+      ? `Hey! Just looked over your ${setup.carName}, and everything is sitting right where it should be. Take it out for a run and let me know if anything feels off.`
+      : `Halo Bos! Barusan aku cek setelan ${setup.carName} kamu dan semuanya udah pas. Coba gas dulu di jalan, nanti kabari aja di sini kalau ada rasa yang kurang enak.`
+    : en
+      ? `Hey! I checked your ${setup.carName} and spotted ${issueTotal} ${issueTotal === 1 ? 'thing' : 'things'} worth tweaking. Want me to apply them now, or tell me how it handles first?`
+      : `Halo Bos! Aku baru cek ${setup.carName} kamu dan ada ${issueTotal} bagian yang masih bisa dirapikan. Mau langsung aku pasangin sekarang, atau cerita dulu keluhan mobilnya?`;
+
   return (
     <aside
       aria-label={t.mechanic.panelAria}
-      className="cockpit-card flex flex-col lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] overflow-hidden"
+      className="cockpit-card rounded-lg flex flex-col lg:sticky lg:top-20 lg:h-[calc(100vh-6rem)] lg:max-h-[780px] min-h-[520px] overflow-hidden"
     >
-      {/* Header */}
-      <div className="p-4 border-b border-zinc-800/90 bg-[#141418]/65 space-y-3">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <Wrench className="w-4 h-4 text-orange-400 shrink-0" />
-              <h2 className="font-display font-bold text-base text-zinc-100">
+      {/* Pit-Crew Chat Header */}
+      <div className="px-4 py-3 border-b border-zinc-800/90 bg-[#141418]/90 space-y-2.5 shrink-0">
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="relative">
+              <MechanicAvatar />
+              <span
+                className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#141418]"
+                aria-hidden="true"
+              />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-display font-bold text-sm sm:text-base text-zinc-100 truncate">
                 {t.mechanic.title}
               </h2>
+              <p className="text-[11px] text-zinc-400 truncate">
+                {isTyping
+                  ? en
+                    ? 'Typing...'
+                    : 'Lagi ngetik...'
+                  : en
+                    ? 'Online · Mechanic'
+                    : 'Online · Mekanik'}
+              </p>
             </div>
-            <p className="text-xs text-zinc-400 mt-0.5 tabular-nums">
-              {allOptimal
-                ? t.mechanic.allOptimalSub
-                : t.mechanic.issuesSub(criticalCount, warningCount)}
-            </p>
           </div>
-          {allOptimal ? (
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400 whitespace-nowrap shrink-0">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              {t.mechanic.optimalBadge}
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-400 whitespace-nowrap shrink-0">
-              <AlertTriangle className="w-3.5 h-3.5" />
-              {t.mechanic.checkBadge}
-            </span>
+
+          {messages.length > 0 && mode === 'chat' && (
+            <button
+              type="button"
+              onClick={() => setMessages([])}
+              title={en ? 'Clear chat' : 'Bersihkan chat'}
+              aria-label={en ? 'Clear chat' : 'Bersihkan chat'}
+              className="p-1.5 rounded text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
           )}
         </div>
 
-        {/* Live Feedback / Curhat Input */}
-        <form onSubmit={handleFeedbackSubmit} className="space-y-2">
-          <label
-            htmlFor="mechanic-feedback-input"
-            className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-300"
+        {/* Mode Switcher: Chat vs Checklist */}
+        <div className="grid grid-cols-2 gap-1 bg-[#101013] p-1 rounded-md border border-zinc-800">
+          <button
+            type="button"
+            onClick={() => setMode('chat')}
+            className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 text-xs rounded transition-colors cursor-pointer ${
+              mode === 'chat'
+                ? 'bg-orange-500 text-[#101013] font-semibold shadow-sm'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
           >
-            <MessageSquareText className="w-3.5 h-3.5 text-orange-400" />
-            {t.mechanic.feedbackLabel}
-          </label>
-          <div className="flex gap-1.5">
-            <input
-              id="mechanic-feedback-input"
-              type="text"
-              value={feedbackInput}
-              onChange={(e) => setFeedbackInput(e.target.value)}
-              placeholder={t.mechanic.feedbackPlaceholder}
-              className="flex-1 min-w-0 h-9 px-3 rounded bg-[#121215] border border-zinc-700 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-orange-500 outline-none"
-            />
-            <button
-              type="submit"
-              aria-label={t.mechanic.sendAria}
-              className="h-9 px-3 rounded bg-orange-500 text-[#18181b] hover:bg-orange-400 transition-colors cursor-pointer shrink-0 inline-flex items-center justify-center"
-            >
-              <Send className="w-3.5 h-3.5" />
-            </button>
+            <MessageCircle className="w-3.5 h-3.5" />
+            <span>{en ? 'Chat' : 'Obrolan'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('checks')}
+            className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 text-xs rounded transition-colors cursor-pointer ${
+              mode === 'checks'
+                ? 'bg-zinc-700 text-zinc-100 font-semibold'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <ClipboardCheck className="w-3.5 h-3.5" />
+            <span>
+              {en ? 'Checks' : 'Ceklis'} ({allOptimal ? adviceList.length : issueTotal})
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* MODE 1: CONVERSATIONAL CHAT STREAM */}
+      {mode === 'chat' ? (
+        <>
+          <div
+            key="buddy-mode-chat"
+            className="flex-1 overflow-y-auto p-3.5 space-y-3.5 animate-tab-enter bg-[#0e0e11]/70"
+          >
+            {/* Opening Mechanic Greeting Bubble */}
+            <div className="flex items-end gap-2 animate-chat-pop">
+              <MechanicAvatar size="sm" />
+              <div className="max-w-[88%] space-y-2">
+                <div className="bg-[#1a1a21] border border-zinc-800 rounded-2xl rounded-bl-sm px-3.5 py-2.5 text-xs text-zinc-200 leading-relaxed shadow-sm">
+                  <p>{greetingText}</p>
+
+                  {!allOptimal && (
+                    <div className="mt-2.5 pt-2.5 border-t border-zinc-800/90 flex flex-wrap items-center gap-1.5">
+                      {fixableCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={onApplyAll}
+                          className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-orange-500 text-[#101013] hover:bg-orange-400 transition-colors cursor-pointer"
+                        >
+                          {t.mechanic.applyAll(fixableCount)}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setMode('checks')}
+                        className="px-2.5 py-1 rounded-md text-[11px] font-medium border border-zinc-700 text-zinc-300 hover:border-zinc-500 transition-colors cursor-pointer"
+                      >
+                        {en ? 'See details' : 'Lihat detail'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <span className="text-[10px] font-mono text-zinc-500 pl-1 block">
+                  {t.mechanic.title} · {en ? 'just checked' : 'baru dicek'}
+                </span>
+              </div>
+            </div>
+
+            {/* Live Auto-Tune alerts inside chat */}
+            {autoTuneEnabled && setup.dataSource === 'udp' && autoTuneLogs.length === 0 && (
+              <div className="flex justify-center">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#15151a] border border-zinc-800 text-[10px] text-zinc-400">
+                  <Zap className="w-3 h-3 text-emerald-400" />
+                  {t.mechanic.autoTuneActive}
+                </span>
+              </div>
+            )}
+
+            {autoTuneLogs.slice(0, 2).map((ev) => (
+              <div key={ev.id} className="flex items-end gap-2 animate-chat-pop">
+                <MechanicAvatar size="sm" />
+                <div className="max-w-[88%] bg-[#141a17] border border-emerald-500/45 rounded-2xl rounded-bl-sm px-3.5 py-2.5 text-xs space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400">
+                      <Zap className="w-3 h-3" />
+                      {ev.title}
+                    </span>
+                    <span className="text-[10px] font-mono text-zinc-500">
+                      {ev.undone ? t.mechanic.undoneLabel : t.mechanic.autoLabel}
+                    </span>
+                  </div>
+                  <p className="text-zinc-300 text-[11px] leading-relaxed">{ev.message}</p>
+                  {!ev.undone && onUndoAutoTune && (
+                    <button
+                      type="button"
+                      onClick={() => onUndoAutoTune(ev.id)}
+                      className="inline-flex items-center gap-1 text-[11px] text-zinc-300 hover:text-amber-300 underline underline-offset-2 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      {t.mechanic.undoPrevious}
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+
+            {/* User & Buddy Chat History */}
+            {messages.map((msg) => {
+              if (msg.sender === 'user') {
+                return (
+                  <div key={msg.id} className="flex justify-end animate-chat-pop">
+                    <div className="max-w-[82%] space-y-1 flex flex-col items-end">
+                      <div className="bg-orange-500 text-[#101013] font-medium rounded-2xl rounded-br-sm px-3.5 py-2 text-xs leading-relaxed shadow-sm">
+                        {msg.text}
+                      </div>
+                      <span className="text-[10px] font-mono text-zinc-500 pr-1">
+                        {en ? 'You' : 'Kamu'} · {msg.timeLabel}
+                      </span>
+                    </div>
+                  </div>
+                );
+              }
+
+              const rec = msg.recommendation;
+              return (
+                <div key={msg.id} className="flex items-end gap-2 animate-chat-pop">
+                  <MechanicAvatar size="sm" />
+                  <div className="max-w-[88%] space-y-1">
+                    <div className="bg-[#1a1a21] border border-zinc-700/80 rounded-2xl rounded-bl-sm px-3.5 py-2.5 text-xs text-zinc-200 leading-relaxed space-y-2.5 shadow-sm">
+                      <p>{msg.text}</p>
+
+                      {rec && rec.changes.length > 0 && (
+                        <div className="pt-2 border-t border-zinc-800 space-y-1 font-mono tabular-nums text-[11px]">
+                          {rec.changes.map((c) => (
+                            <div key={c.label} className="flex items-center justify-between gap-2">
+                              <span className="text-zinc-400 font-sans truncate">{c.label}</span>
+                              <span className="whitespace-nowrap shrink-0 flex items-center gap-1">
+                                <span className="text-zinc-400">{c.fromText}</span>
+                                <ArrowRight className="w-3 h-3 text-zinc-500" />
+                                <span className="text-emerald-400 font-semibold">{c.toText}</span>
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {rec?.patch && (
+                        <div className="flex items-center gap-1.5 pt-1">
+                          {msg.applied ? (
+                            <span className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-md text-[11px] font-semibold bg-emerald-500/15 border border-emerald-500/50 text-emerald-300">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              {t.mechanic.recommendationApplied}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onApplyPatch(
+                                  rec.patch!,
+                                  rec.matchedTopics.join(' + ') || t.mechanic.replyHeader
+                                );
+                                markMessageApplied(msg.id);
+                              }}
+                              className="flex-1 py-1.5 px-2.5 rounded-md text-[11px] font-semibold bg-orange-500 text-[#101013] hover:bg-orange-400 transition-colors cursor-pointer"
+                            >
+                              {t.mechanic.applyRecommendation}
+                            </button>
+                          )}
+
+                          {rec.suggestedTab && onJumpToTab && (
+                            <button
+                              type="button"
+                              onClick={() => onJumpToTab(rec.suggestedTab!)}
+                              className="py-1.5 px-2.5 rounded-md text-[11px] font-medium border border-zinc-700 text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              {t.mechanic.jumpTab}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    <span className="text-[10px] font-mono text-zinc-500 pl-1 block">
+                      {t.mechanic.title} · {msg.timeLabel}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Cute Typing Indicator */}
+            {isTyping && (
+              <div className="flex items-end gap-2 animate-chat-pop" aria-live="polite">
+                <MechanicAvatar size="sm" />
+                <div className="bg-[#1a1a21] border border-zinc-800 rounded-2xl rounded-bl-sm px-3.5 py-2.5 flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-orange-400 typing-dot-1" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-orange-400 typing-dot-2" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-orange-400 typing-dot-3" />
+                </div>
+              </div>
+            )}
+
+            <div ref={chatEndRef} />
           </div>
-          {!feedbackResult && (
-            <div className="flex flex-wrap gap-1.5 pt-0.5">
+
+          {/* Bottom Pinned Chat Input + Quick Prompts */}
+          <form
+            onSubmit={handleFeedbackSubmit}
+            className="p-3 border-t border-zinc-800/90 bg-[#121216] space-y-2 shrink-0"
+          >
+            <div className="flex flex-wrap gap-1.5">
               {(t.mechanic.quickPrompts[setup.goal] ?? []).slice(0, 2).map((prompt) => (
                 <button
                   key={prompt}
                   type="button"
                   onClick={() => submitFeedbackText(prompt)}
-                  className="text-left text-[11px] px-2 py-1 rounded bg-[#18181b] border border-zinc-700 text-zinc-300 hover:border-orange-500/70 hover:text-orange-200 transition-colors cursor-pointer truncate max-w-full"
+                  className="text-left text-[11px] px-2.5 py-1 rounded-full bg-[#1a1a20] border border-zinc-700/80 text-zinc-300 hover:border-orange-500/70 hover:text-orange-200 transition-colors cursor-pointer truncate max-w-full"
                 >
                   {prompt}
                 </button>
               ))}
             </div>
-          )}
-        </form>
 
-        <div className="flex items-center justify-between gap-2 pt-1">
-          <div className="flex items-center gap-1 bg-[#121215] p-1 rounded border border-zinc-700">
-            <button
-              type="button"
-              onClick={() => setFilter('all')}
-              className={`px-2.5 py-1 text-xs rounded transition-colors cursor-pointer whitespace-nowrap ${
-                filter === 'all'
-                  ? 'bg-zinc-700 text-zinc-100 font-medium'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              {t.mechanic.allTab(adviceList.length)}
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilter('issues')}
-              className={`px-2.5 py-1 text-xs rounded transition-colors cursor-pointer whitespace-nowrap ${
-                filter === 'issues'
-                  ? 'bg-zinc-700 text-zinc-100 font-medium'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              {t.mechanic.issuesTab(criticalCount + warningCount)}
-            </button>
-          </div>
-
-          {fixableCount > 1 && (
-            <button
-              type="button"
-              onClick={onApplyAll}
-              className="px-2.5 py-1.5 text-xs font-semibold rounded bg-orange-500 text-[#18181b] hover:bg-orange-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              {t.mechanic.applyAll(fixableCount)}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Scrollable findings & live feedback reply list */}
-      <div className="p-4 space-y-3 overflow-y-auto flex-1">
-        {/* Live Auto-Tune Logs (dari UDP Telemetry) */}
-        {autoTuneLogs.length > 0 && (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400">
-                <Zap className="w-3.5 h-3.5" />
-                {t.mechanic.autoTuneTitle(autoTuneLogs.length)}
-              </span>
-              {onClearAutoTuneLogs && (
-                <button
-                  type="button"
-                  onClick={onClearAutoTuneLogs}
-                  className="text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer"
-                >
-                  {t.mechanic.clearLog}
-                </button>
-              )}
-            </div>
-            {autoTuneLogs.slice(0, 3).map((ev) => (
-              <div
-                key={ev.id}
-                className={`bg-[#121215] border rounded-md p-3 space-y-2 ${
-                  ev.undone ? 'border-zinc-700 opacity-70' : 'border-emerald-500/60'
-                }`}
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="mechanic-feedback-input" className="sr-only">
+                {t.mechanic.feedbackLabel}
+              </label>
+              <input
+                id="mechanic-feedback-input"
+                type="text"
+                value={feedbackInput}
+                onChange={(e) => setFeedbackInput(e.target.value)}
+                placeholder={t.mechanic.feedbackPlaceholder}
+                className="flex-1 min-w-0 h-9 px-3 rounded-full bg-[#0c0c0f] border border-zinc-700 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-orange-500 outline-none"
+              />
+              <button
+                type="submit"
+                aria-label={t.mechanic.sendAria}
+                className="w-9 h-9 rounded-full bg-orange-500 text-[#101013] hover:bg-orange-400 transition-colors cursor-pointer shrink-0 inline-flex items-center justify-center"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-xs font-semibold text-zinc-100 leading-snug">
-                    {ev.title}
-                  </span>
-                  {ev.undone ? (
-                    <span className="text-[11px] font-mono text-zinc-400 shrink-0">{t.mechanic.undoneLabel}</span>
-                  ) : (
-                    <span className="text-[11px] font-mono text-emerald-400 shrink-0">{t.mechanic.autoLabel}</span>
-                  )}
-                </div>
-                <p className="text-[11px] text-zinc-300 leading-relaxed">{ev.message}</p>
-                <div className="space-y-1 pt-1.5 border-t border-zinc-800 font-mono tabular-nums text-[11px]">
-                  {ev.changes.map((c) => (
-                    <div key={c.label} className="flex items-center justify-between gap-2">
-                      <span className="text-zinc-400 font-sans truncate">{c.label}</span>
-                      <span className="whitespace-nowrap shrink-0 flex items-center gap-1">
-                        <span className="text-zinc-400">{c.fromText}</span>
-                        <ArrowRight className="w-3 h-3 text-zinc-500" />
-                        <span className={ev.undone ? 'text-zinc-400 line-through' : 'text-emerald-400 font-semibold'}>
-                          {c.toText}
-                        </span>
-                      </span>
-                    </div>
-                  ))}
-                </div>
-                {!ev.undone && onUndoAutoTune && (
-                  <button
-                    type="button"
-                    onClick={() => onUndoAutoTune(ev.id)}
-                    className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded text-[11px] font-medium border border-zinc-700 text-zinc-300 hover:border-amber-500/70 hover:text-amber-300 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    {t.mechanic.undoPrevious}
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {autoTuneEnabled && autoTuneLogs.length === 0 && setup.dataSource === 'udp' && (
-          <div className="bg-[#121215] border border-zinc-700/80 rounded-md px-3 py-2 text-[11px] text-zinc-400 flex items-center gap-2">
-            <Zap className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>{t.mechanic.autoTuneActive}</span>
-          </div>
-        )}
-
-        {/* Interactive Feedback Reply Card */}
-        {feedbackResult && (
-          <div className="bg-[#121215] border border-orange-500/60 rounded-md p-3.5 space-y-2.5">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <span className="text-[11px] font-medium text-orange-400 block">
-                  {t.mechanic.replyHeader}
-                  {feedbackResult.matchedTopics.length > 0 &&
-                    ` · ${feedbackResult.matchedTopics.join(' + ')}`}
-                </span>
-                <p className="text-[11px] text-zinc-400 italic mt-0.5 truncate">
-                  &ldquo;{feedbackResult.query}&rdquo;
-                </p>
-              </div>
+                <Send className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </form>
+        </>
+      ) : (
+        /* MODE 2: PARAMETER CHECKLIST + AUTO-TUNE LOG */
+        <div
+          key="buddy-mode-checks"
+          className="flex-1 overflow-y-auto p-4 space-y-3 animate-tab-enter"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1 bg-[#121215] p-1 rounded border border-zinc-700">
               <button
                 type="button"
-                onClick={() => setFeedbackResult(null)}
-                aria-label={t.mechanic.closeReplyAria}
-                className="text-zinc-400 hover:text-zinc-100 p-0.5 cursor-pointer shrink-0"
+                onClick={() => setFilter('all')}
+                className={`px-2.5 py-1 text-xs rounded transition-colors cursor-pointer whitespace-nowrap ${
+                  filter === 'all'
+                    ? 'bg-zinc-700 text-zinc-100 font-medium'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
               >
-                <X className="w-3.5 h-3.5" />
+                {t.mechanic.allTab(adviceList.length)}
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilter('issues')}
+                className={`px-2.5 py-1 text-xs rounded transition-colors cursor-pointer whitespace-nowrap ${
+                  filter === 'issues'
+                    ? 'bg-zinc-700 text-zinc-100 font-medium'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {t.mechanic.issuesTab(issueTotal)}
               </button>
             </div>
 
-            <p className="text-xs text-zinc-200 leading-relaxed">
-              {feedbackResult.reply}
-            </p>
+            {fixableCount > 1 && (
+              <button
+                type="button"
+                onClick={onApplyAll}
+                className="px-2.5 py-1.5 text-xs font-semibold rounded bg-orange-500 text-[#18181b] hover:bg-orange-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {t.mechanic.applyAll(fixableCount)}
+              </button>
+            )}
+          </div>
 
-            {feedbackResult.changes.length > 0 && (
-              <div className="pt-2 border-t border-zinc-800 space-y-1.5 font-mono tabular-nums text-[11px]">
-                {feedbackResult.changes.map((c) => (
-                  <div
-                    key={c.label}
-                    className="flex items-center justify-between gap-2"
+          {autoTuneLogs.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400">
+                  <Zap className="w-3.5 h-3.5" />
+                  {t.mechanic.autoTuneTitle(autoTuneLogs.length)}
+                </span>
+                {onClearAutoTuneLogs && (
+                  <button
+                    type="button"
+                    onClick={onClearAutoTuneLogs}
+                    className="text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer"
                   >
-                    <span className="text-zinc-400 font-sans truncate">{c.label}</span>
-                    <span className="whitespace-nowrap shrink-0 flex items-center gap-1">
-                      <span className="text-zinc-400">{c.fromText}</span>
-                      <ArrowRight className="w-3 h-3 text-zinc-500" />
-                      <span className="text-emerald-400 font-semibold">{c.toText}</span>
+                    {t.mechanic.clearLog}
+                  </button>
+                )}
+              </div>
+              {autoTuneLogs.slice(0, 3).map((ev) => (
+                <div
+                  key={ev.id}
+                  className={`bg-[#121215] border rounded-md p-3 space-y-2 ${
+                    ev.undone ? 'border-zinc-700 opacity-70' : 'border-emerald-500/60'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-xs font-semibold text-zinc-100 leading-snug">
+                      {ev.title}
+                    </span>
+                    <span className={`text-[11px] font-mono shrink-0 ${ev.undone ? 'text-zinc-400' : 'text-emerald-400'}`}>
+                      {ev.undone ? t.mechanic.undoneLabel : t.mechanic.autoLabel}
                     </span>
                   </div>
-                ))}
-              </div>
-            )}
+                  <p className="text-[11px] text-zinc-300 leading-relaxed">{ev.message}</p>
+                  {!ev.undone && onUndoAutoTune && (
+                    <button
+                      type="button"
+                      onClick={() => onUndoAutoTune(ev.id)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded text-[11px] font-medium border border-zinc-700 text-zinc-300 hover:border-amber-500/70 hover:text-amber-300 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      {t.mechanic.undoPrevious}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
 
-            {feedbackResult.patch && (
-              <div className="flex items-center gap-2 pt-1">
-                {feedbackAppliedId === feedbackResult.id ? (
-                  <span className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded text-xs font-semibold bg-emerald-500/15 border border-emerald-500/50 text-emerald-300">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    {t.mechanic.recommendationApplied}
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onApplyPatch(
-                        feedbackResult.patch!,
-                        feedbackResult.matchedTopics.join(' + ') || t.mechanic.replyHeader
-                      );
-                      setFeedbackAppliedId(feedbackResult.id);
-                    }}
-                    className="flex-1 py-2 px-3 rounded text-xs font-semibold bg-orange-500 text-[#18181b] hover:bg-orange-400 transition-colors cursor-pointer"
-                  >
-                    {t.mechanic.applyRecommendation}
-                  </button>
-                )}
+          {visible.length === 0 ? (
+            <div className="py-8 text-center text-xs text-zinc-400">
+              {t.mechanic.emptyIssues}
+            </div>
+          ) : (
+            visible.map((item) => {
+              const isCrit = item.severity === 'critical';
+              const isWarn = item.severity === 'warning';
+              const iconColor = isCrit
+                ? 'text-red-400'
+                : isWarn
+                  ? 'text-amber-400'
+                  : 'text-emerald-400';
+              const sevLabel = isCrit
+                ? t.mechanic.critical
+                : isWarn
+                  ? t.mechanic.warning
+                  : t.mechanic.optimalBadge;
 
-                {feedbackResult.suggestedTab && onJumpToTab && (
-                  <button
-                    type="button"
-                    onClick={() => onJumpToTab(feedbackResult.suggestedTab!)}
-                    className="py-2 px-2.5 rounded text-xs font-medium border border-zinc-600 text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    {t.mechanic.jumpTab}
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {visible.length === 0 ? (
-          <div className="py-6 text-center text-xs text-zinc-400">
-            {t.mechanic.emptyIssues}
-          </div>
-        ) : (
-          visible.map((item) => {
-            const isCrit = item.severity === 'critical';
-            const isWarn = item.severity === 'warning';
-            const iconColor = isCrit
-              ? 'text-red-400'
-              : isWarn
-                ? 'text-amber-400'
-                : 'text-emerald-400';
-            const sevLabel = isCrit
-              ? t.mechanic.critical
-              : isWarn
-                ? t.mechanic.warning
-                : t.mechanic.optimalBadge;
-
-            return (
-              <div
-                key={item.id}
-                className="cockpit-well p-3.5 space-y-2.5"
-              >
-                <div className="flex items-start justify-between gap-2">
+              return (
+                <div key={item.id} className="cockpit-well p-3.5 space-y-2.5">
                   <div className="flex items-start gap-2 min-w-0">
                     {isCrit ? (
                       <OctagonAlert className={`w-4 h-4 mt-0.5 shrink-0 ${iconColor}`} />
@@ -406,37 +628,35 @@ export function MechanicPanel({
                       </div>
                     </div>
                   </div>
-                </div>
 
-                <p className="text-xs text-zinc-300 leading-relaxed">
-                  {item.message}
-                </p>
+                  <p className="text-xs text-zinc-300 leading-relaxed">{item.message}</p>
 
-                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-zinc-800 text-[11px] font-mono tabular-nums">
-                  <div>
-                    <span className="text-zinc-400 block">{t.mechanic.current}</span>
-                    <span className="text-zinc-200 font-medium">{item.currentText}</span>
+                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-zinc-800 text-[11px] font-mono tabular-nums">
+                    <div>
+                      <span className="text-zinc-400 block">{t.mechanic.current}</span>
+                      <span className="text-zinc-200 font-medium">{item.currentText}</span>
+                    </div>
+                    <div>
+                      <span className="text-zinc-400 block">{t.mechanic.target}</span>
+                      <span className="text-emerald-400 font-medium">{item.targetText}</span>
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-zinc-400 block">{t.mechanic.target}</span>
-                    <span className="text-emerald-400 font-medium">{item.targetText}</span>
-                  </div>
-                </div>
 
-                {item.patch && (
-                  <button
-                    type="button"
-                    onClick={() => onApplyPatch(item.patch!, item.title)}
-                    className="w-full py-2 px-3 rounded text-xs font-semibold bg-orange-500/15 border border-orange-500/70 text-orange-300 hover:bg-orange-500 hover:text-[#18181b] transition-colors cursor-pointer"
-                  >
-                    {t.mechanic.applyOne}
-                  </button>
-                )}
-              </div>
-            );
-          })
-        )}
-      </div>
+                  {item.patch && (
+                    <button
+                      type="button"
+                      onClick={() => onApplyPatch(item.patch!, item.title)}
+                      className="w-full py-2 px-3 rounded text-xs font-semibold bg-orange-500/15 border border-orange-500/70 text-orange-300 hover:bg-orange-500 hover:text-[#18181b] transition-colors cursor-pointer"
+                    >
+                      {t.mechanic.applyOne}
+                    </button>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
     </aside>
   );
 }

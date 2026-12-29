@@ -191,7 +191,7 @@ export function OnboardingWizard({
         </div>
 
         {/* Panel content */}
-        <section className="cockpit-card p-6 md:p-8">
+        <section key={step} className="cockpit-card p-6 md:p-8 animate-tab-enter">
           {step === 0 && (
             <div>
               <h1 className="font-display text-2xl md:text-3xl font-bold text-zinc-100 text-balance">

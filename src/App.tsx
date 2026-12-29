@@ -475,14 +475,16 @@ export default function App() {
     const isEdit = wizardMode === 'edit' && Boolean(activeProjectId);
     return (
       <>
-        <OnboardingWizard
-          initialSetup={isEdit ? setup : { ...DEFAULT_SETUP, carName: '' }}
-          initialDragBaseline={isEdit ? dragLab.baseline : undefined}
-          cancelLabel={isEdit ? t.backToProject : t.backToGarage}
-          finishLabel={isEdit ? t.wizard.saveChanges : t.wizard.saveOpen}
-          onComplete={handleCompleteWizard}
-          onCancel={() => setView(isEdit ? 'workspace' : 'garage')}
-        />
+        <div key={`view-wizard-${wizardMode}`} className="animate-page-enter">
+          <OnboardingWizard
+            initialSetup={isEdit ? setup : { ...DEFAULT_SETUP, carName: '' }}
+            initialDragBaseline={isEdit ? dragLab.baseline : undefined}
+            cancelLabel={isEdit ? t.backToProject : t.backToGarage}
+            finishLabel={isEdit ? t.wizard.saveChanges : t.wizard.saveOpen}
+            onComplete={handleCompleteWizard}
+            onCancel={() => setView(isEdit ? 'workspace' : 'garage')}
+          />
+        </div>
         {sharedOverlays}
       </>
     );
@@ -493,16 +495,18 @@ export default function App() {
       Boolean(activeProjectId) && settingsReturnView === 'workspace';
     return (
       <>
-        <SettingsPage
-          hasActiveProject={hasActiveInContext}
-          activeCarName={hasActiveInContext ? setup.carName : undefined}
-          initialFocus={settingsFocus}
-          onOpenSidebar={() => setSidebarOpen(true)}
-          onBack={() =>
-            setView(hasActiveInContext ? 'workspace' : 'garage')
-          }
-          onApplyPcImport={handlePcImportApply}
-        />
+        <div key="view-settings" className="animate-page-enter">
+          <SettingsPage
+            hasActiveProject={hasActiveInContext}
+            activeCarName={hasActiveInContext ? setup.carName : undefined}
+            initialFocus={settingsFocus}
+            onOpenSidebar={() => setSidebarOpen(true)}
+            onBack={() =>
+              setView(hasActiveInContext ? 'workspace' : 'garage')
+            }
+            onApplyPcImport={handlePcImportApply}
+          />
+        </div>
         {sharedOverlays}
       </>
     );
@@ -511,17 +515,19 @@ export default function App() {
   if (view === 'garage') {
     return (
       <>
-        <GarageDashboard
-          projects={sortedProjects}
-          activeProjectId={garage.activeProjectId}
-          onResumeProject={handleResumeProject}
-          onStartNewWizard={handleStartNewWizard}
-          onQuickStartTemplate={handleQuickStartTemplate}
-          onDuplicateProject={handleDuplicateProject}
-          onDeleteProject={handleDeleteProject}
-          onOpenSidebar={() => setSidebarOpen(true)}
-          onOpenSettings={openSettingsPage}
-        />
+        <div key="view-garage" className="animate-page-enter">
+          <GarageDashboard
+            projects={sortedProjects}
+            activeProjectId={garage.activeProjectId}
+            onResumeProject={handleResumeProject}
+            onStartNewWizard={handleStartNewWizard}
+            onQuickStartTemplate={handleQuickStartTemplate}
+            onDuplicateProject={handleDuplicateProject}
+            onDeleteProject={handleDeleteProject}
+            onOpenSidebar={() => setSidebarOpen(true)}
+            onOpenSettings={openSettingsPage}
+          />
+        </div>
         {sharedOverlays}
       </>
     );
@@ -537,7 +543,10 @@ export default function App() {
     setup.goal;
 
   return (
-    <div className="min-h-screen pitwall-canvas text-zinc-100 flex flex-col">
+    <div
+      key={`view-workspace-${activeProjectId ?? 'default'}`}
+      className="min-h-screen pitwall-canvas text-zinc-100 flex flex-col animate-page-enter"
+    >
       {/* Minimalistic Workspace Top Bar */}
       <header className="sticky top-0 z-30 bg-[#141418]/95 backdrop-blur-md border-b border-zinc-800/90 px-3 sm:px-4 md:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4 shadow-[0_1px_0_rgba(255,255,255,0.03)]">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -664,7 +673,7 @@ export default function App() {
       <main className="flex-1 w-full max-w-[1600px] mx-auto px-4 md:px-6 py-6">
         <div className="grid lg:grid-cols-12 gap-6 items-start">
           {/* Active Tuning Module */}
-          <div className="lg:col-span-8 min-w-0">
+          <div key={activeTab} className="lg:col-span-8 min-w-0 animate-tab-enter">
             {activeTab === 'suspension' && (
               <SuspensionTab
                 setup={setup}

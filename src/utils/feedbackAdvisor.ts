@@ -489,8 +489,8 @@ export function analyzeUserFeedback(
       query,
       matchedTopics: [],
       reply: en
-        ? 'Try a specific symptom like "body roll in corners", "wheelspin on launch", "suspension too stiff", "rear steps out", "turbo lag", or "struggles uphill".'
-        : 'Belum ada gejala spesifik yang terbaca. Coba tulis seperti: "limbung pas belok", "ban selip pas launch", "suspensi terlalu keras", "pantat nyapu", "turbo lag", atau "gigi kurang panjang".',
+        ? 'Tell me a specific symptom like "body roll in corners", "wheelspin on launch", "suspension feels harsh", "rear steps out", "turbo lag", or "struggles uphill".'
+        : 'Cerita aja gejala yang paling kerasa, misalnya "limbung pas belok", "ban selip pas start", "suspensi terlalu keras", "pantat nyapu", "turbo lag", atau "berat pas nanjak".',
       changes: [],
       createdAt: Date.now(),
     };
