@@ -1,21 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  Cog,
   Compass,
   FileJson,
   Flag,
   Flame,
   Gauge,
+  LayoutGrid,
   Radio,
   RefreshCw,
   RotateCcw,
   Settings2,
   SlidersHorizontal,
   Stethoscope,
-  Cog,
 } from 'lucide-react';
 import { AlignmentTab } from './components/AlignmentTab';
 import { BuildLabTab } from './components/BuildLabTab';
 import { EngineTab } from './components/EngineTab';
+import { GarageDashboard } from './components/GarageDashboard';
 import { MechanicPanel } from './components/MechanicPanel';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { PcImportModal } from './components/PcImportModal';
@@ -41,13 +43,25 @@ import {
   TuningState,
   VehicleSetup,
 } from './types/tuning';
+import { APP_VERSION } from './utils/appUpdate';
 import { createDefaultDragLab } from './utils/dragBenchmark';
 import { getGoalLabTabLabel } from './utils/goalBenchmark';
 import { evaluateMechanicAdvice } from './utils/mechanicEngine';
-import { applyTuningPatch, hydrateTuningState } from './utils/tuningMerge';
-import { APP_VERSION } from './utils/appUpdate';
+import {
+  GarageStoreState,
+  SavedProject,
+  createProjectRecord,
+  deleteProject,
+  duplicateProject,
+  loadGarageState,
+  saveGarageState,
+  sortProjectsByUpdated,
+  upsertProject,
+} from './utils/projectStore';
+import { applyTuningPatch } from './utils/tuningMerge';
 
-const STORAGE_KEY = 'beamng_rls_mechanic_companion_v1';
+type AppView = 'garage' | 'workspace' | 'wizard';
+type WizardMode = 'create' | 'edit';
 
 const DEFAULT_SETUP: VehicleSetup = {
   carName: 'Hirochi Sunburst',
@@ -71,57 +85,81 @@ const TABS: {
   { id: 'telemetry', label: 'Live UDP Telemetry', Icon: Radio },
 ];
 
-interface SavedPayload {
-  onboarded: boolean;
-  setup: VehicleSetup;
-  tune: TuningState;
-  dragLab?: DragLabState;
+function getInitialTab(setup: VehicleSetup): MainTabId {
+  if (setup.dataSource === 'udp') return 'telemetry';
+  if (setup.goal === 'drag') return 'drag_lab';
+  return 'suspension';
 }
 
-function loadInitialState(): SavedPayload & { dragLab: DragLabState } {
+function getBootState(): {
+  initialGarage: GarageStoreState;
+  initialView: AppView;
+  initialActive: SavedProject | null;
+} {
   const autostart =
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('autostart') === '1';
 
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as SavedPayload;
-      if (parsed?.setup && parsed?.tune) {
-        const defaults = createDefaultPreset(parsed.setup);
-        return {
-          onboarded: autostart ? true : Boolean(parsed.onboarded),
-          setup: parsed.setup,
-          tune: hydrateTuningState(parsed.tune, defaults),
-          dragLab: parsed.dragLab ?? createDefaultDragLab(),
-        };
-      }
+  const loaded = loadGarageState();
+  if (autostart) {
+    if (loaded.projects.length > 0) {
+      const active =
+        loaded.projects.find((p) => p.id === loaded.activeProjectId) ??
+        loaded.projects[0];
+      return {
+        initialGarage: loaded,
+        initialView: 'workspace',
+        initialActive: active,
+      };
     }
-  } catch {
-    // Abaikan error localStorage korup
+    const seeded = createProjectRecord(DEFAULT_SETUP);
+    const nextGarage: GarageStoreState = {
+      version: 1,
+      activeProjectId: seeded.id,
+      projects: [seeded],
+    };
+    saveGarageState(nextGarage);
+    return {
+      initialGarage: nextGarage,
+      initialView: 'workspace',
+      initialActive: seeded,
+    };
   }
 
+  const active =
+    loaded.projects.find((p) => p.id === loaded.activeProjectId) ??
+    loaded.projects[0] ??
+    null;
+
   return {
-    onboarded: autostart,
-    setup: DEFAULT_SETUP,
-    tune: createDefaultPreset(DEFAULT_SETUP),
-    dragLab: createDefaultDragLab(),
+    initialGarage: loaded,
+    initialView: 'garage',
+    initialActive: active,
   };
 }
 
 export default function App() {
-  const initial = useMemo(() => loadInitialState(), []);
-  const [showWizard, setShowWizard] = useState(!initial.onboarded);
-  const [setup, setSetup] = useState<VehicleSetup>(initial.setup);
-  const [tune, setTune] = useState<TuningState>(initial.tune);
-  const [dragLab, setDragLab] = useState<DragLabState>(initial.dragLab);
-  const [activeTab, setActiveTab] = useState<MainTabId>(
-    initial.setup.dataSource === 'udp'
-      ? 'telemetry'
-      : initial.setup.goal === 'drag'
-        ? 'drag_lab'
-        : 'suspension'
+  const boot = useMemo(() => getBootState(), []);
+  const [garage, setGarage] = useState<GarageStoreState>(boot.initialGarage);
+  const [view, setView] = useState<AppView>(boot.initialView);
+  const [wizardMode, setWizardMode] = useState<WizardMode>('create');
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(
+    boot.initialActive?.id ?? null
   );
+
+  const [setup, setSetup] = useState<VehicleSetup>(
+    boot.initialActive?.setup ?? DEFAULT_SETUP
+  );
+  const [tune, setTune] = useState<TuningState>(
+    boot.initialActive?.tune ?? createDefaultPreset(DEFAULT_SETUP)
+  );
+  const [dragLab, setDragLab] = useState<DragLabState>(
+    boot.initialActive?.dragLab ?? createDefaultDragLab()
+  );
+  const [activeTab, setActiveTab] = useState<MainTabId>(
+    boot.initialActive ? getInitialTab(boot.initialActive.setup) : 'drag_lab'
+  );
+
   const [showImportModal, setShowImportModal] = useState(false);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -134,25 +172,113 @@ export default function App() {
     [setup, tune]
   );
 
+  // Simpan daftar proyek garasi setiap berubah
   useEffect(() => {
-    try {
-      const payload: SavedPayload = {
-        onboarded: !showWizard,
+    saveGarageState(garage);
+  }, [garage]);
+
+  // Sinkron otomatis setiap perubahan di workspace ke proyek aktif
+  useEffect(() => {
+    if (view !== 'workspace' || !activeProjectId) return;
+    setGarage((prev) => {
+      const existing = prev.projects.find((p) => p.id === activeProjectId);
+      if (!existing) return prev;
+      if (
+        existing.setup === setup &&
+        existing.tune === tune &&
+        existing.dragLab === dragLab &&
+        prev.activeProjectId === activeProjectId
+      ) {
+        return prev;
+      }
+      const updated: SavedProject = {
+        ...existing,
         setup,
         tune,
         dragLab,
+        updatedAt: new Date().toISOString(),
       };
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-    } catch {
-      // Abaikan quota error
-    }
-  }, [showWizard, setup, tune, dragLab]);
+      return {
+        version: 1,
+        activeProjectId,
+        projects: upsertProject(prev.projects, updated),
+      };
+    });
+  }, [view, activeProjectId, setup, tune, dragLab]);
 
   const showToast = (msg: string) => {
     setToast(msg);
     window.setTimeout(() => {
       setToast((curr) => (curr === msg ? null : curr));
     }, 2800);
+  };
+
+  const openProjectInWorkspace = (project: SavedProject) => {
+    setActiveProjectId(project.id);
+    setSetup(project.setup);
+    setTune(project.tune);
+    setDragLab(project.dragLab);
+    setAutoTuneLogs([]);
+    setActiveTab(getInitialTab(project.setup));
+    setGarage((prev) => ({
+      ...prev,
+      activeProjectId: project.id,
+    }));
+    setView('workspace');
+  };
+
+  const handleResumeProject = (projectId: string) => {
+    const target = garage.projects.find((p) => p.id === projectId);
+    if (!target) return;
+    openProjectInWorkspace(target);
+  };
+
+  const handleStartNewWizard = () => {
+    setWizardMode('create');
+    setView('wizard');
+  };
+
+  const handleEditCurrentWizard = () => {
+    setWizardMode('edit');
+    setView('wizard');
+  };
+
+  const handleQuickStartTemplate = (templateSetup: VehicleSetup) => {
+    const created = createProjectRecord(templateSetup);
+    setGarage((prev) => ({
+      version: 1,
+      activeProjectId: created.id,
+      projects: upsertProject(prev.projects, created),
+    }));
+    openProjectInWorkspace(created);
+    showToast(`Proyek baru "${templateSetup.carName}" dibuat.`);
+  };
+
+  const handleDuplicateProject = (projectId: string) => {
+    const res = duplicateProject(garage.projects, projectId);
+    if (!res.created) return;
+    setGarage((prev) => ({
+      ...prev,
+      projects: sortProjectsByUpdated(res.projects),
+    }));
+    showToast(`Proyek diduplikasi: ${res.created.setup.carName}`);
+  };
+
+  const handleDeleteProject = (projectId: string) => {
+    const nextList = deleteProject(garage.projects, projectId);
+    const nextActive =
+      garage.activeProjectId === projectId
+        ? nextList[0]?.id ?? null
+        : garage.activeProjectId;
+    setGarage({
+      version: 1,
+      activeProjectId: nextActive,
+      projects: nextList,
+    });
+    if (activeProjectId === projectId) {
+      setActiveProjectId(nextActive);
+    }
+    showToast('Proyek dihapus dari garasi.');
   };
 
   const handleCompleteWizard = (
@@ -165,22 +291,39 @@ export default function App() {
       ? applyTuningPatch(basePreset, pcImport.patch)
       : basePreset;
 
-    setSetup(nextSetup);
-    setTune(nextTune);
-    if (dragBaseline) {
-      setDragLab((prev) => ({
-        ...prev,
-        baseline: { ...dragBaseline },
+    if (wizardMode === 'edit' && activeProjectId) {
+      const nextDragLab: DragLabState = dragBaseline
+        ? { ...dragLab, baseline: { ...dragBaseline } }
+        : dragLab;
+      const existing = garage.projects.find((p) => p.id === activeProjectId);
+      const updated = createProjectRecord(
+        nextSetup,
+        nextTune,
+        nextDragLab,
+        new Date().toISOString(),
+        activeProjectId
+      );
+      if (existing) {
+        updated.createdAt = existing.createdAt;
+      }
+      setGarage((prev) => ({
+        version: 1,
+        activeProjectId: updated.id,
+        projects: upsertProject(prev.projects, updated),
       }));
-    }
-    setShowWizard(false);
-
-    if (nextSetup.dataSource === 'udp') {
-      setActiveTab('telemetry');
-    } else if (nextSetup.goal === 'drag') {
-      setActiveTab('drag_lab');
+      openProjectInWorkspace(updated);
     } else {
-      setActiveTab('suspension');
+      const nextDragLab = createDefaultDragLab();
+      if (dragBaseline) {
+        nextDragLab.baseline = { ...dragBaseline };
+      }
+      const created = createProjectRecord(nextSetup, nextTune, nextDragLab);
+      setGarage((prev) => ({
+        version: 1,
+        activeProjectId: created.id,
+        projects: upsertProject(prev.projects, created),
+      }));
+      openProjectInWorkspace(created);
     }
 
     if (pcImport?.success) {
@@ -240,6 +383,32 @@ export default function App() {
   };
 
   const handlePcImportApply = (result: ParsedPcResult) => {
+    setShowImportModal(false);
+    if (view === 'garage') {
+      const nextSetup: VehicleSetup = {
+        ...DEFAULT_SETUP,
+        carName: result.modelName
+          ? result.modelName.toUpperCase()
+          : `Import ${result.fileName.replace(/\.pc$/i, '')}`,
+        dataSource: 'import_pc',
+      };
+      const basePreset = createDefaultPreset(nextSetup);
+      const created = createProjectRecord(
+        nextSetup,
+        applyTuningPatch(basePreset, result.patch)
+      );
+      setGarage((prev) => ({
+        version: 1,
+        activeProjectId: created.id,
+        projects: upsertProject(prev.projects, created),
+      }));
+      openProjectInWorkspace(created);
+      showToast(
+        `Proyek baru dibuat dari ${result.fileName} (${result.matchedFields.length} variabel).`
+      );
+      return;
+    }
+
     setTune((prev) => applyTuningPatch(prev, result.patch));
     if (result.modelName) {
       setSetup((prev) => ({
@@ -248,20 +417,70 @@ export default function App() {
         dataSource: 'import_pc',
       }));
     }
-    setShowImportModal(false);
     showToast(
       `Berhasil impor ${result.matchedFields.length} variabel dari ${result.fileName}.`
     );
   };
 
-  if (showWizard) {
+  const toastEl = toast ? (
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-md bg-[#121215] border border-emerald-500/60 text-xs font-medium text-emerald-300 shadow-lg"
+    >
+      {toast}
+    </div>
+  ) : null;
+
+  const sharedOverlays = (
+    <>
+      {showImportModal && (
+        <PcImportModal
+          onClose={() => setShowImportModal(false)}
+          onApply={handlePcImportApply}
+        />
+      )}
+      {showUpdateModal && (
+        <UpdateModal onClose={() => setShowUpdateModal(false)} />
+      )}
+      {toastEl}
+      <OfflineIndicator />
+    </>
+  );
+
+  if (view === 'wizard') {
+    const isEdit = wizardMode === 'edit' && Boolean(activeProjectId);
     return (
-      <OnboardingWizard
-        initialSetup={setup}
-        initialDragBaseline={dragLab.baseline}
-        onComplete={handleCompleteWizard}
-        onCancel={initial.onboarded ? () => setShowWizard(false) : undefined}
-      />
+      <>
+        <OnboardingWizard
+          initialSetup={isEdit ? setup : { ...DEFAULT_SETUP, carName: '' }}
+          initialDragBaseline={isEdit ? dragLab.baseline : undefined}
+          cancelLabel={isEdit ? 'Kembali ke Proyek' : 'Kembali ke Garasi'}
+          finishLabel={isEdit ? 'Simpan Perubahan Setup' : 'Simpan & Buka Proyek'}
+          onComplete={handleCompleteWizard}
+          onCancel={() => setView(isEdit ? 'workspace' : 'garage')}
+        />
+        {sharedOverlays}
+      </>
+    );
+  }
+
+  if (view === 'garage') {
+    return (
+      <>
+        <GarageDashboard
+          projects={sortProjectsByUpdated(garage.projects)}
+          activeProjectId={garage.activeProjectId}
+          onResumeProject={handleResumeProject}
+          onStartNewWizard={handleStartNewWizard}
+          onQuickStartTemplate={handleQuickStartTemplate}
+          onDuplicateProject={handleDuplicateProject}
+          onDeleteProject={handleDeleteProject}
+          onOpenImport={() => setShowImportModal(true)}
+          onOpenUpdate={() => setShowUpdateModal(true)}
+        />
+        {sharedOverlays}
+      </>
     );
   }
 
@@ -272,17 +491,27 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#18181b] text-zinc-100 flex flex-col">
-      {/* Top Bar — 3 concise zones */}
+      {/* Top Bar */}
       <header className="sticky top-0 z-30 bg-[#18181b]/95 backdrop-blur border-b border-zinc-800 px-3 sm:px-4 md:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-7 h-7 rounded bg-orange-500 flex items-center justify-center text-[#18181b] shrink-0">
+          <button
+            type="button"
+            onClick={() => setView('garage')}
+            aria-label="Kembali ke Garasi"
+            title="Kembali ke Garasi / daftar proyek"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border border-zinc-700 text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Garasi</span>
+          </button>
+          <div className="w-7 h-7 rounded bg-orange-500 flex items-center justify-center text-[#18181b] shrink-0 hidden md:flex">
             <Gauge className="w-4 h-4" />
           </div>
-          <span className="font-display font-bold text-sm sm:text-base md:text-lg tracking-wide text-zinc-100 whitespace-nowrap">
-            <span className="hidden sm:inline">BeamNG RLS Mechanic Companion</span>
-            <span className="sm:hidden">BeamNG RLS</span>
+          <span className="font-display font-bold text-sm sm:text-base md:text-lg tracking-wide text-zinc-100 whitespace-nowrap truncate">
+            <span className="hidden lg:inline">BeamNG RLS Mechanic Companion</span>
+            <span className="lg:hidden">{setup.carName}</span>
           </span>
-          <span className="hidden md:inline-block font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-zinc-400 whitespace-nowrap">
+          <span className="hidden xl:inline-block font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-zinc-400 whitespace-nowrap">
             v{APP_VERSION}
           </span>
         </div>
@@ -337,12 +566,12 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => setShowWizard(true)}
+            onClick={handleEditCurrentWizard}
             className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 text-xs font-semibold rounded bg-orange-500 text-[#18181b] hover:bg-orange-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Settings2 className="w-3.5 h-3.5" />
             <span>
-              Ganti Setup<span className="hidden sm:inline"> Mobil</span>
+              Setup<span className="hidden sm:inline"> Wizard</span>
             </span>
           </button>
         </div>
@@ -358,7 +587,7 @@ export default function App() {
         <span aria-hidden="true">·</span>
         <span className="text-orange-400">{goalShort}</span>
         <span aria-hidden="true">·</span>
-        <span className="text-zinc-500">100% Offline</span>
+        <span className="text-zinc-500">v{APP_VERSION}</span>
       </div>
 
       {/* Horizontal Tab Bar + 1-click Build Goal Switcher */}
@@ -557,29 +786,7 @@ export default function App() {
         </div>
       </main>
 
-      {/* Modals & Toasts */}
-      {showImportModal && (
-        <PcImportModal
-          onClose={() => setShowImportModal(false)}
-          onApply={handlePcImportApply}
-        />
-      )}
-
-      {showUpdateModal && (
-        <UpdateModal onClose={() => setShowUpdateModal(false)} />
-      )}
-
-      {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-md bg-[#121215] border border-emerald-500/60 text-xs font-medium text-emerald-300 shadow-lg"
-        >
-          {toast}
-        </div>
-      )}
-
-      <OfflineIndicator />
+      {sharedOverlays}
     </div>
   );
 }

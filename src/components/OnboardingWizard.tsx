@@ -24,11 +24,14 @@ import {
   ParsedPcResult,
   VehicleSetup,
 } from '../types/tuning';
+import { APP_VERSION } from '../utils/appUpdate';
 import { parseBeamNgPcJson } from '../utils/pcParser';
 
 interface OnboardingWizardProps {
   initialSetup: VehicleSetup;
   initialDragBaseline?: DragTimeMetrics & { notes: string };
+  cancelLabel?: string;
+  finishLabel?: string;
   onComplete: (
     setup: VehicleSetup,
     pcImport?: ParsedPcResult,
@@ -47,6 +50,8 @@ const STEP_TITLES = [
 export function OnboardingWizard({
   initialSetup,
   initialDragBaseline,
+  cancelLabel = 'Kembali ke Garasi',
+  finishLabel = 'Simpan & Buka Proyek',
   onComplete,
   onCancel,
 }: OnboardingWizardProps) {
@@ -126,6 +131,9 @@ export function OnboardingWizard({
           <span className="font-display font-bold text-lg tracking-wide text-zinc-100 whitespace-nowrap">
             BeamNG RLS Mechanic Companion
           </span>
+          <span className="hidden md:inline-block font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-zinc-400 whitespace-nowrap">
+            v{APP_VERSION}
+          </span>
         </div>
         {onCancel && (
           <button
@@ -133,7 +141,7 @@ export function OnboardingWizard({
             onClick={onCancel}
             className="text-sm text-zinc-300 hover:text-white px-3 py-1.5 rounded border border-zinc-700 hover:border-zinc-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Kembali ke Dashboard
+            {cancelLabel}
           </button>
         )}
       </header>
@@ -597,7 +605,7 @@ export function OnboardingWizard({
                 onClick={handleFinish}
                 className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded bg-orange-500 text-[#18181b] hover:bg-orange-400 transition-colors cursor-pointer"
               >
-                Masuk Dashboard Tuning
+                {finishLabel}
                 <ArrowRight className="w-4 h-4" />
               </button>
             )}
