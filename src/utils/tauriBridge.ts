@@ -1,5 +1,7 @@
 import {
   APP_VERSION,
+  BUILD_RUN,
+  BUILD_SHA,
   GITHUB_RELEASES_URL,
   InstallUpdateResult,
   UpdateCheckResult,
@@ -82,15 +84,19 @@ export async function openBeamngLuaFolder(): Promise<boolean> {
 }
 
 export async function checkGithubUpdate(
-  currentVersion = APP_VERSION
+  currentVersion = APP_VERSION,
+  currentSha = BUILD_SHA,
+  currentRun = BUILD_RUN
 ): Promise<UpdateCheckResult> {
   if (!isTauriRuntime()) {
-    return checkGithubUpdateWeb(currentVersion);
+    return checkGithubUpdateWeb(currentVersion, currentSha, currentRun);
   }
   try {
     const { invoke } = await import('@tauri-apps/api/core');
     return await invoke<UpdateCheckResult>('check_github_update', {
       currentVersion,
+      currentSha: currentSha || null,
+      currentRun: currentRun > 0 ? currentRun : null,
     });
   } catch (err) {
     return {

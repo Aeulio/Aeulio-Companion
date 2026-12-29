@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import {
   APP_VERSION,
+  BUILD_RUN,
+  BUILD_SHA,
   GITHUB_RELEASES_URL,
   GITHUB_REPO,
   UpdateCheckResult,
@@ -65,7 +67,7 @@ export function UpdateModal({ onClose }: UpdateModalProps) {
   const handleCheck = async () => {
     setChecking(true);
     setInstallMessage(null);
-    const res = await checkGithubUpdate(APP_VERSION);
+    const res = await checkGithubUpdate(APP_VERSION, BUILD_SHA, BUILD_RUN);
     setResult(res);
     setChecking(false);
   };
@@ -135,6 +137,13 @@ export function UpdateModal({ onClose }: UpdateModalProps) {
               <div className="text-[11px] text-zinc-400">Versi terpasang</div>
               <div className="font-mono text-lg font-bold text-zinc-100">
                 v{APP_VERSION}
+                {(BUILD_RUN > 0 || BUILD_SHA) && (
+                  <span className="ml-2 text-xs font-normal text-zinc-400">
+                    {BUILD_RUN > 0 ? `#${BUILD_RUN}` : ''}
+                    {BUILD_RUN > 0 && BUILD_SHA ? ' · ' : ''}
+                    {BUILD_SHA}
+                  </span>
+                )}
               </div>
             </div>
             <div className="text-right">
@@ -195,9 +204,13 @@ export function UpdateModal({ onClose }: UpdateModalProps) {
                           : 'Gagal Mengecek Update'}
                   </div>
                   <p className="text-zinc-300 leading-relaxed">{result.message}</p>
-                  {publishedLabel && (
+                  {(publishedLabel || result.runNumber || result.commitSha) && (
                     <p className="text-[11px] font-mono text-zinc-400">
-                      Dirilis: {publishedLabel}
+                      {result.runNumber ? `Build #${result.runNumber}` : ''}
+                      {result.runNumber && result.commitSha ? ' · ' : ''}
+                      {result.commitSha ? result.commitSha : ''}
+                      {(result.runNumber || result.commitSha) && publishedLabel ? ' · ' : ''}
+                      {publishedLabel ? `Dirilis: ${publishedLabel}` : ''}
                       {result.usedGhAuth ? ' · via gh auth' : ''}
                     </p>
                   )}

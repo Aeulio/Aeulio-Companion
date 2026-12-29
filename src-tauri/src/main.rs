@@ -351,6 +351,8 @@ struct UpdateCheckResult {
     release_page_url: Option<String>,
     #[serde(rename = "commitSha")]
     commit_sha: Option<String>,
+    #[serde(rename = "runNumber")]
+    run_number: Option<u64>,
     #[serde(rename = "usedGhAuth")]
     used_gh_auth: bool,
     message: String,
@@ -372,8 +374,121 @@ fn parse_semver(v: &str) -> [u64; 3] {
     parts
 }
 
-fn is_newer_semver(current: &str, candidate: &str) -> bool {
-    parse_semver(candidate) > parse_semver(current)
+fn parse_release_meta(body: &str) -> (Option<String>, Option<String>, Option<u64>, Option<String>) {
+    let mut version: Option<String> = None;
+    let mut sha: Option<String> = None;
+    let mut run: Option<u64> = None;
+    let mut published: Option<String> = None;
+
+    if let Some(start_idx) = body.find("<!-- rls-meta:") {
+        let after = &body[start_idx + "<!-- rls-meta:".len()..];
+        if let Some(end_idx) = after.find("-->") {
+            let inner = after[..end_idx].trim();
+            for part in inner.split(';') {
+                if let Some((k, v)) = part.split_once('=') {
+                    let key = k.trim().to_ascii_lowercase();
+                    let val = v.trim();
+                    if val.is_empty() {
+                        continue;
+                    }
+                    match key.as_str() {
+                        "version" => version = Some(val.to_string()),
+                        "sha" => {
+                            let short: String = val.chars().take(7).collect();
+                            sha = Some(short.to_ascii_lowercase());
+                        }
+                        "run" => {
+                            if let Ok(n) = val.parse::<u64>() {
+                                if n > 0 {
+                                    run = Some(n);
+                                }
+                            }
+                        }
+                        "published" => published = Some(val.to_string()),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    if run.is_none() {
+        if let Some(idx) = body.to_ascii_lowercase().find("run #") {
+            let rest = &body[idx + 5..];
+            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if let Ok(n) = digits.parse::<u64>() {
+                if n > 0 {
+                    run = Some(n);
+                }
+            }
+        }
+    }
+
+    if sha.is_none() {
+        if let Some(idx) = body.to_ascii_lowercase().find("commit `") {
+            let rest = &body[idx + 8..];
+            let hex: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_hexdigit())
+                .take(7)
+                .collect();
+            if hex.len() >= 7 {
+                sha = Some(hex.to_ascii_lowercase());
+            }
+        }
+    }
+
+    (version, sha, run, published)
+}
+
+fn strip_release_meta(body: &str) -> String {
+    let mut out = body.to_string();
+    while let Some(start_idx) = out.find("<!-- rls-meta:") {
+        if let Some(rel_end) = out[start_idx..].find("-->") {
+            let end_idx = start_idx + rel_end + 3;
+            out.replace_range(start_idx..end_idx, "");
+        } else {
+            break;
+        }
+    }
+    out.trim().to_string()
+}
+
+fn evaluate_update_available(
+    current_version: &str,
+    current_sha: Option<&str>,
+    current_run: Option<u64>,
+    latest_version: &str,
+    latest_sha: Option<&str>,
+    latest_run: Option<u64>,
+) -> bool {
+    let cur_sem = parse_semver(current_version);
+    let lat_sem = parse_semver(latest_version);
+    if lat_sem > cur_sem {
+        return true;
+    }
+    if lat_sem < cur_sem {
+        return false;
+    }
+
+    let cur_r = current_run.unwrap_or(0);
+    let lat_r = latest_run.unwrap_or(0);
+    if cur_r > 0 && lat_r > cur_r {
+        return true;
+    }
+
+    if let (Some(c_sha), Some(l_sha)) = (current_sha, latest_sha) {
+        let cs: String = c_sha.trim().to_ascii_lowercase().chars().take(7).collect();
+        let ls: String = l_sha.trim().to_ascii_lowercase().chars().take(7).collect();
+        if !cs.is_empty() && !ls.is_empty() && cs != ls {
+            if cur_r > 0 && lat_r > 0 && lat_r < cur_r {
+                return false;
+            }
+            return true;
+        }
+    }
+
+    false
 }
 
 fn extract_semver_from_str(s: &str) -> Option<String> {
@@ -489,6 +604,7 @@ $ErrorActionPreference = 'Stop'
 $headers = @{
   'Accept' = 'application/vnd.github+json'
   'User-Agent' = 'BeamNG-RLS-Mechanic-Companion'
+  'Cache-Control' = 'no-cache'
 }
 if ($env:RLS_GH_TOKEN) {
   $headers['Authorization'] = "Bearer $($env:RLS_GH_TOKEN)"
@@ -592,15 +708,20 @@ fn download_file_ps(_url: &str, _dest: &Path, _token: Option<&str>, _octet_strea
     Err("Instalasi otomatis hanya tersedia di Windows.".to_string())
 }
 
-fn check_github_update_blocking(current_version: String) -> UpdateCheckResult {
+fn check_github_update_blocking(
+    current_version: String,
+    current_sha: Option<String>,
+    current_run: Option<u64>,
+) -> UpdateCheckResult {
     let mut used_gh_auth = false;
-    let mut response = fetch_github_json(GITHUB_LATEST_API, None);
+    let api_url = format!("{}?t={}", GITHUB_LATEST_API, now_ms());
+    let mut response = fetch_github_json(&api_url, None);
 
     if let Ok((code, _)) = &response {
         if matches!(*code, 401 | 403 | 404) {
             if let Some(tok) = try_get_gh_token() {
                 used_gh_auth = true;
-                response = fetch_github_json(GITHUB_LATEST_API, Some(&tok));
+                response = fetch_github_json(&api_url, Some(&tok));
             }
         }
     }
@@ -620,6 +741,7 @@ fn check_github_update_blocking(current_version: String) -> UpdateCheckResult {
                 asset_api_url: None,
                 release_page_url: Some(GITHUB_RELEASES_URL.to_string()),
                 commit_sha: None,
+                run_number: None,
                 used_gh_auth,
                 message: format!("Tidak bisa terhubung ke GitHub: {}", err),
             };
@@ -639,6 +761,7 @@ fn check_github_update_blocking(current_version: String) -> UpdateCheckResult {
             asset_api_url: None,
             release_page_url: Some(GITHUB_RELEASES_URL.to_string()),
             commit_sha: None,
+            run_number: None,
             used_gh_auth,
             message: "Repo GitHub masih Private atau belum ada GitHub Release. Klik 'Buka GitHub Releases' untuk download lewat browser, atau jalankan 'gh auth login' sekali di PC Windows kamu / ubah repo ke Public agar download 1-klik berjalan langsung di aplikasi.".to_string(),
         };
@@ -657,6 +780,7 @@ fn check_github_update_blocking(current_version: String) -> UpdateCheckResult {
             asset_api_url: None,
             release_page_url: Some(GITHUB_RELEASES_URL.to_string()),
             commit_sha: None,
+            run_number: None,
             used_gh_auth,
             message: format!("GitHub mengembalikan status HTTP {}. Coba lagi nanti.", status_code),
         };
@@ -677,6 +801,7 @@ fn check_github_update_blocking(current_version: String) -> UpdateCheckResult {
                 asset_api_url: None,
                 release_page_url: Some(GITHUB_RELEASES_URL.to_string()),
                 commit_sha: None,
+                run_number: None,
                 used_gh_auth,
                 message: "Data rilis dari GitHub tidak bisa dibaca.".to_string(),
             };
@@ -685,38 +810,73 @@ fn check_github_update_blocking(current_version: String) -> UpdateCheckResult {
 
     let tag_name = parsed.get("tag_name").and_then(|v| v.as_str()).unwrap_or("");
     let release_name = parsed.get("name").and_then(|v| v.as_str()).unwrap_or(tag_name);
-    let release_notes = parsed.get("body").and_then(|v| v.as_str()).unwrap_or("");
-    let published_at = parsed.get("published_at").and_then(|v| v.as_str()).map(|s| s.to_string());
+    let release_notes_raw = parsed.get("body").and_then(|v| v.as_str()).unwrap_or("");
+    let (meta_ver, meta_sha, meta_run, meta_published) = parse_release_meta(release_notes_raw);
+    let release_notes = strip_release_meta(release_notes_raw);
+    let asset = parsed
+        .get("assets")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| pick_installer_asset(arr));
+    let asset_updated_at = asset.as_ref().and_then(|a| {
+        parsed
+            .get("assets")
+            .and_then(|v| v.as_array())
+            .and_then(|arr| {
+                arr.iter().find(|item| {
+                    item.get("name").and_then(|n| n.as_str()) == Some(a.0.as_str())
+                })
+            })
+            .and_then(|item| item.get("updated_at").and_then(|u| u.as_str()))
+            .map(|s| s.to_string())
+    });
+    let published_at = meta_published.or(asset_updated_at).or_else(|| {
+        parsed
+            .get("published_at")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+    });
     let release_page_url = parsed
         .get("html_url")
         .and_then(|v| v.as_str())
         .unwrap_or(GITHUB_RELEASES_URL)
         .to_string();
 
-    let latest_version = extract_semver_from_str(tag_name)
+    let latest_version = meta_ver
+        .or_else(|| extract_semver_from_str(tag_name))
         .or_else(|| extract_semver_from_str(release_name))
         .unwrap_or_else(|| current_version.clone());
 
-    let asset = parsed
-        .get("assets")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| pick_installer_asset(arr));
+    let has_update = evaluate_update_available(
+        &current_version,
+        current_sha.as_deref(),
+        current_run,
+        &latest_version,
+        meta_sha.as_deref(),
+        meta_run,
+    );
 
-    if is_newer_semver(&current_version, &latest_version) {
+    if has_update {
+        let build_info = match (meta_run, meta_sha.as_deref()) {
+            (Some(r), Some(s)) => format!(" (build #{} · {})", r, s),
+            (None, Some(s)) => format!(" (commit {})", s),
+            (Some(r), None) => format!(" (build #{})", r),
+            (None, None) => String::new(),
+        };
         UpdateCheckResult {
             status: "update_available".to_string(),
             current_version,
             latest_version: Some(latest_version.clone()),
             release_name: Some(release_name.to_string()),
-            release_notes: Some(release_notes.to_string()),
+            release_notes: Some(release_notes),
             published_at,
             asset_name: asset.as_ref().map(|a| a.0.clone()),
             asset_url: asset.as_ref().map(|a| a.1.clone()),
             asset_api_url: asset.as_ref().map(|a| a.2.clone()),
             release_page_url: Some(release_page_url),
-            commit_sha: None,
+            commit_sha: meta_sha,
+            run_number: meta_run,
             used_gh_auth,
-            message: format!("Update baru tersedia: v{}!", latest_version),
+            message: format!("Update baru tersedia: v{}{}", latest_version, build_info),
         }
     } else {
         UpdateCheckResult {
@@ -724,13 +884,14 @@ fn check_github_update_blocking(current_version: String) -> UpdateCheckResult {
             current_version: current_version.clone(),
             latest_version: Some(latest_version),
             release_name: Some(release_name.to_string()),
-            release_notes: Some(release_notes.to_string()),
+            release_notes: Some(release_notes),
             published_at,
             asset_name: asset.as_ref().map(|a| a.0.clone()),
             asset_url: asset.as_ref().map(|a| a.1.clone()),
             asset_api_url: asset.as_ref().map(|a| a.2.clone()),
             release_page_url: Some(release_page_url),
-            commit_sha: None,
+            commit_sha: meta_sha,
+            run_number: meta_run,
             used_gh_auth,
             message: format!("Aplikasi sudah versi paling baru (v{}).", current_version),
         }
@@ -738,24 +899,31 @@ fn check_github_update_blocking(current_version: String) -> UpdateCheckResult {
 }
 
 #[tauri::command]
-async fn check_github_update(current_version: String) -> UpdateCheckResult {
-    tauri::async_runtime::spawn_blocking(move || check_github_update_blocking(current_version))
-        .await
-        .unwrap_or_else(|e| UpdateCheckResult {
-            status: "error".to_string(),
-            current_version: String::new(),
-            latest_version: None,
-            release_name: None,
-            release_notes: None,
-            published_at: None,
-            asset_name: None,
-            asset_url: None,
-            asset_api_url: None,
-            release_page_url: Some(GITHUB_RELEASES_URL.to_string()),
-            commit_sha: None,
-            used_gh_auth: false,
-            message: format!("Gagal menjalankan pengecekan update: {}", e),
-        })
+async fn check_github_update(
+    current_version: String,
+    current_sha: Option<String>,
+    current_run: Option<u64>,
+) -> UpdateCheckResult {
+    tauri::async_runtime::spawn_blocking(move || {
+        check_github_update_blocking(current_version, current_sha, current_run)
+    })
+    .await
+    .unwrap_or_else(|e| UpdateCheckResult {
+        status: "error".to_string(),
+        current_version: String::new(),
+        latest_version: None,
+        release_name: None,
+        release_notes: None,
+        published_at: None,
+        asset_name: None,
+        asset_url: None,
+        asset_api_url: None,
+        release_page_url: Some(GITHUB_RELEASES_URL.to_string()),
+        commit_sha: None,
+        run_number: None,
+        used_gh_auth: false,
+        message: format!("Gagal menjalankan pengecekan update: {}", e),
+    })
 }
 
 #[tauri::command]

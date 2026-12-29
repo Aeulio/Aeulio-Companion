@@ -1,7 +1,20 @@
-export const APP_VERSION = '1.1.1';
+export const APP_VERSION = '1.1.2';
 export const GITHUB_REPO = 'Aeulio/Companion-BeamNG';
 export const GITHUB_RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases`;
 export const GITHUB_LATEST_RELEASE_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
+
+const safeEnv: Record<string, string | undefined> =
+  typeof import.meta !== 'undefined' &&
+  (import.meta as { env?: Record<string, string | undefined> }).env
+    ? ((import.meta as { env?: Record<string, string | undefined> }).env ?? {})
+    : {};
+
+export const BUILD_SHA: string = (safeEnv.VITE_BUILD_SHA ?? '').trim().slice(0, 7);
+export const BUILD_RUN: number = (() => {
+  const n = Number.parseInt(safeEnv.VITE_BUILD_RUN ?? '', 10);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+})();
+export const BUILD_TIME: string = (safeEnv.VITE_BUILD_TIME ?? '').trim();
 
 export type UpdateStatusKind =
   | 'idle'
@@ -23,6 +36,7 @@ export interface UpdateCheckResult {
   assetApiUrl?: string | null;
   releasePageUrl?: string | null;
   commitSha?: string | null;
+  runNumber?: number | null;
   usedGhAuth?: boolean;
   message: string;
 }
@@ -30,6 +44,13 @@ export interface UpdateCheckResult {
 export interface InstallUpdateResult {
   ok: boolean;
   message: string;
+}
+
+export interface ReleaseMeta {
+  version: string | null;
+  commitSha: string | null;
+  runNumber: number | null;
+  publishedAt: string | null;
 }
 
 /**
@@ -58,6 +79,94 @@ export function compareSemver(current: string, candidate: string): number {
   return 0;
 }
 
+/**
+ * Membaca metadata build dari komentar `<!-- rls-meta: ... -->` di body GitHub Release
+ * (atau fallback dari teks "run #12, commit `abc1234`" pada rilis lama).
+ */
+export function parseReleaseMeta(body: string | null | undefined): ReleaseMeta {
+  const text = body ?? '';
+  const result: ReleaseMeta = {
+    version: null,
+    commitSha: null,
+    runNumber: null,
+    publishedAt: null,
+  };
+
+  const metaMatch = text.match(/<!--\s*rls-meta:\s*([^>]+?)\s*-->/i);
+  if (metaMatch) {
+    const parts = metaMatch[1].split(';');
+    for (const part of parts) {
+      const idx = part.indexOf('=');
+      if (idx === -1) continue;
+      const key = part.slice(0, idx).trim().toLowerCase();
+      const val = part.slice(idx + 1).trim();
+      if (!val) continue;
+      if (key === 'version') result.version = val;
+      if (key === 'sha') result.commitSha = val.slice(0, 7).toLowerCase();
+      if (key === 'run') {
+        const num = Number.parseInt(val, 10);
+        if (Number.isFinite(num) && num > 0) result.runNumber = num;
+      }
+      if (key === 'published') result.publishedAt = val;
+    }
+  }
+
+  if (result.runNumber === null) {
+    const runMatch = text.match(/run\s*#(\d+)/i);
+    if (runMatch) {
+      const num = Number.parseInt(runMatch[1], 10);
+      if (Number.isFinite(num) && num > 0) result.runNumber = num;
+    }
+  }
+  if (!result.commitSha) {
+    const shaMatch = text.match(/commit\s*`?([0-9a-f]{7,40})`?/i);
+    if (shaMatch) result.commitSha = shaMatch[1].slice(0, 7).toLowerCase();
+  }
+
+  return result;
+}
+
+export function stripReleaseMeta(body: string | null | undefined): string {
+  return (body ?? '')
+    .replace(/<!--\s*rls-meta:\s*[^>]+?-->\s*/gi, '')
+    .trim();
+}
+
+export function evaluateUpdateAvailability(input: {
+  currentVersion: string;
+  currentSha?: string | null;
+  currentRun?: number | null;
+  latestVersion: string;
+  latestSha?: string | null;
+  latestRun?: number | null;
+}): { isUpdate: boolean; reason: 'semver' | 'run' | 'sha' | 'none' } {
+  const semverDiff = compareSemver(input.currentVersion, input.latestVersion);
+  if (semverDiff > 0) {
+    return { isUpdate: true, reason: 'semver' };
+  }
+  if (semverDiff < 0) {
+    return { isUpdate: false, reason: 'none' };
+  }
+
+  const curRun = input.currentRun ?? 0;
+  const latRun = input.latestRun ?? 0;
+  if (curRun > 0 && latRun > curRun) {
+    return { isUpdate: true, reason: 'run' };
+  }
+
+  const curSha = (input.currentSha ?? '').trim().toLowerCase().slice(0, 7);
+  const latSha = (input.latestSha ?? '').trim().toLowerCase().slice(0, 7);
+  if (curSha && latSha && curSha !== latSha) {
+    // Hindari false-positive jika nomor run lokal sudah lebih baru dari release
+    if (curRun > 0 && latRun > 0 && latRun < curRun) {
+      return { isUpdate: false, reason: 'none' };
+    }
+    return { isUpdate: true, reason: 'sha' };
+  }
+
+  return { isUpdate: false, reason: 'none' };
+}
+
 export function extractInstallerAsset(
   assets: { name?: string; browser_download_url?: string; url?: string }[] | undefined
 ): { name: string; browserUrl: string; apiUrl: string } | null {
@@ -84,11 +193,14 @@ export function extractInstallerAsset(
  * Fallback pengecekan versi via fetch di browser / PWA (hanya bisa membaca repo public).
  */
 export async function checkGithubUpdateWeb(
-  currentVersion = APP_VERSION
+  currentVersion = APP_VERSION,
+  currentSha = BUILD_SHA,
+  currentRun = BUILD_RUN
 ): Promise<UpdateCheckResult> {
   try {
-    const res = await fetch(GITHUB_LATEST_RELEASE_API, {
+    const res = await fetch(`${GITHUB_LATEST_RELEASE_API}?t=${Date.now()}`, {
       headers: { Accept: 'application/vnd.github+json' },
+      cache: 'no-store',
     });
 
     if (res.status === 401 || res.status === 403 || res.status === 404) {
@@ -116,27 +228,52 @@ export async function checkGithubUpdateWeb(
       body?: string;
       published_at?: string;
       html_url?: string;
-      assets?: { name?: string; browser_download_url?: string; url?: string }[];
+      assets?: { name?: string; browser_download_url?: string; url?: string; updated_at?: string }[];
     };
 
     const rawTag = data.tag_name ?? data.name ?? '';
+    const meta = parseReleaseMeta(data.body);
     const versionMatch = rawTag.match(/(\d+\.\d+\.\d+)/);
-    const latestVersion = versionMatch ? versionMatch[1] : rawTag.replace(/^v/i, '');
+    const nameMatch = (data.name ?? '').match(/(\d+\.\d+\.\d+)/);
+    const latestVersion =
+      meta.version || versionMatch?.[1] || nameMatch?.[1] || currentVersion;
     const asset = extractInstallerAsset(data.assets);
+    const assetUpdatedAt = asset
+      ? (data.assets?.find((a) => a.name === asset.name)?.updated_at ?? null)
+      : null;
+    const cleanNotes = stripReleaseMeta(data.body);
+    const publishedAt = meta.publishedAt ?? assetUpdatedAt ?? data.published_at ?? null;
 
-    if (latestVersion && compareSemver(currentVersion, latestVersion) > 0) {
+    const evalRes = evaluateUpdateAvailability({
+      currentVersion,
+      currentSha,
+      currentRun,
+      latestVersion,
+      latestSha: meta.commitSha,
+      latestRun: meta.runNumber,
+    });
+
+    if (evalRes.isUpdate) {
+      const buildTag =
+        meta.runNumber && meta.commitSha
+          ? ` (build #${meta.runNumber} · ${meta.commitSha})`
+          : meta.commitSha
+            ? ` (commit ${meta.commitSha})`
+            : '';
       return {
         status: 'update_available',
         currentVersion,
         latestVersion,
         releaseName: data.name ?? rawTag,
-        releaseNotes: data.body ?? '',
-        publishedAt: data.published_at ?? null,
+        releaseNotes: cleanNotes,
+        publishedAt,
         assetName: asset?.name ?? null,
         assetUrl: asset?.browserUrl ?? data.html_url ?? GITHUB_RELEASES_URL,
         assetApiUrl: asset?.apiUrl ?? null,
         releasePageUrl: data.html_url ?? GITHUB_RELEASES_URL,
-        message: `Update baru tersedia: v${latestVersion}!`,
+        commitSha: meta.commitSha,
+        runNumber: meta.runNumber,
+        message: `Update baru tersedia: v${latestVersion}${buildTag}!`,
       };
     }
 
@@ -145,8 +282,11 @@ export async function checkGithubUpdateWeb(
       currentVersion,
       latestVersion: latestVersion || currentVersion,
       releaseName: data.name ?? rawTag,
-      publishedAt: data.published_at ?? null,
+      releaseNotes: cleanNotes,
+      publishedAt,
       releasePageUrl: data.html_url ?? GITHUB_RELEASES_URL,
+      commitSha: meta.commitSha,
+      runNumber: meta.runNumber,
       message: `Aplikasi sudah versi paling baru (v${currentVersion}).`,
     };
   } catch {
