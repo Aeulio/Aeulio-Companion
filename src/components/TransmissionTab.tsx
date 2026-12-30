@@ -210,8 +210,12 @@ export function TransmissionTab({
       </div>
 
       {/* Selector panel */}
-      <section className="cockpit-card p-5 space-y-5">
-        <div className="grid md:grid-cols-2 lg:grid-cols-5 gap-4">
+      <section className="cockpit-card p-5 space-y-4">
+        <div
+          className={`grid sm:grid-cols-2 gap-4 ${
+            setup.goal === 'daily_cargo' ? 'lg:grid-cols-5' : 'lg:grid-cols-4'
+          }`}
+        >
           <div>
             <label htmlFor="trans-type-select" className="block text-xs font-medium text-zinc-300 mb-1.5">
               {en ? 'Transmission Type' : 'Jenis Transmisi'}
@@ -274,47 +278,6 @@ export function TransmissionTab({
           </div>
 
           <div>
-            <label htmlFor="reverse-ratio-input" className="block text-xs font-medium text-zinc-300 mb-1.5">
-              Reverse Gear Ratio
-            </label>
-            <input
-              id="reverse-ratio-input"
-              type="number"
-              step={0.05}
-              min={1.0}
-              max={8.0}
-              value={values.reverseRatio}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (Number.isFinite(v) && v > 0) onChange({ reverseRatio: Number(v.toFixed(2)) });
-              }}
-              className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 text-sm font-mono tabular-nums text-zinc-100 focus:border-orange-500 outline-none"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="tire-circ-input" className="block text-xs font-medium text-zinc-300 mb-1.5">
-              {en ? 'Tire Circumference (m)' : 'Keliling Ban (meter)'}
-            </label>
-            <input
-              id="tire-circ-input"
-              type="number"
-              step={0.01}
-              min={1.2}
-              max={4.5}
-              value={values.tireCircumferenceM}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (Number.isFinite(v) && v > 0) onChange({ tireCircumferenceM: v });
-              }}
-              className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 text-sm font-mono tabular-nums text-zinc-100 focus:border-orange-500 outline-none"
-            />
-          </div>
-        </div>
-
-        {/* RPM & Hauling settings */}
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-4 border-t border-zinc-700">
-          <div>
             <label htmlFor="redline-rpm-input" className="block text-xs font-medium text-zinc-300 mb-1.5">
               Redline RPM
             </label>
@@ -333,67 +296,31 @@ export function TransmissionTab({
             />
           </div>
 
-          <div>
-            <label htmlFor="shift-rpm-input" className="block text-xs font-medium text-zinc-300 mb-1.5">
-              Upshift RPM
-            </label>
-            <input
-              id="shift-rpm-input"
-              type="number"
-              step={100}
-              min={1000}
-              max={18000}
-              value={values.shiftRpm}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (Number.isFinite(v) && v >= 1000) onChange({ shiftRpm: v });
-              }}
-              className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 text-sm font-mono tabular-nums text-zinc-100 focus:border-orange-500 outline-none"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="cruise-speed-input" className="block text-xs font-medium text-zinc-300 mb-1.5">
-              {en ? 'Cruise Speed (km/h)' : 'Kecepatan Cruise (km/h)'}
-            </label>
-            <input
-              id="cruise-speed-input"
-              type="number"
-              step={5}
-              min={40}
-              max={200}
-              value={values.cruiseSpeedKmh}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (Number.isFinite(v) && v > 0) onChange({ cruiseSpeedKmh: v });
-              }}
-              className="w-full h-9 px-3 rounded bg-[#0c0c0f] border border-zinc-700 text-sm font-mono tabular-nums text-zinc-100 focus:border-orange-500 outline-none"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="cargo-weight-input" className="block text-xs font-medium text-zinc-300 mb-1.5">
-              {en ? 'Cargo Weight (tons)' : 'Bobot Kargo (ton)'} {setup.goal === 'daily_cargo' ? (en ? '· Active' : '· Dievaluasi') : ''}
-            </label>
-            <input
-              id="cargo-weight-input"
-              type="number"
-              step={0.5}
-              min={0}
-              max={60}
-              value={values.cargoWeightTons}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (Number.isFinite(v) && v >= 0) onChange({ cargoWeightTons: v });
-              }}
-              className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 text-sm font-mono tabular-nums text-zinc-100 focus:border-orange-500 outline-none"
-            />
-          </div>
+          {setup.goal === 'daily_cargo' && (
+            <div>
+              <label htmlFor="cargo-weight-input" className="block text-xs font-medium text-zinc-300 mb-1.5">
+                {en ? 'Cargo Weight (tons)' : 'Bobot Kargo (ton)'}
+              </label>
+              <input
+                id="cargo-weight-input"
+                type="number"
+                step={0.5}
+                min={0}
+                max={60}
+                value={values.cargoWeightTons}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v) && v >= 0) onChange({ cargoWeightTons: v });
+                }}
+                className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 text-sm font-mono tabular-nums text-zinc-100 focus:border-orange-500 outline-none"
+              />
+            </div>
+          )}
         </div>
 
         {/* Tire circumference helper */}
-        <div className="pt-4 border-t border-zinc-800 flex flex-wrap items-end gap-3">
-          <span className="text-xs text-zinc-400 mr-1 pb-2">
+        <div className="pt-4 border-t border-zinc-800 flex flex-wrap items-center gap-3">
+          <span className="text-xs text-zinc-400">
             {en ? 'Calc circumference:' : 'Hitung keliling ban:'}
           </span>
           <div className="flex items-center gap-1.5">
@@ -428,7 +355,10 @@ export function TransmissionTab({
           >
             {en ? 'Apply Tire Size' : 'Pakai Ukuran Ban'}
           </button>
-          <span className="text-xs text-zinc-400 font-mono pb-1.5 ml-auto">
+          <span className="text-xs font-mono text-orange-400">
+            {values.tireCircumferenceM.toFixed(2)} m
+          </span>
+          <span className="text-xs text-zinc-400 font-mono ml-auto">
             Speed = (RPM × {values.tireCircumferenceM} × 60) / ({en ? 'Gear' : 'Gigi'} × {values.finalDrive} × 1000)
           </span>
         </div>
