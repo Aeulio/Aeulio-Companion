@@ -2,6 +2,7 @@ import {
   AspirationType,
   BuildGoalType,
   DrivetrainType,
+  FuelGradeType,
   GearCount,
   GoalTargetBands,
   RangeBand,
@@ -11,6 +12,74 @@ import {
 } from '../types/tuning';
 export type { GoalTargetBands, RangeBand };
 import { buildHeavyTruckRatios, scaleGearRatios } from '../utils/physics';
+
+export const FUEL_GRADE_OPTIONS: {
+  id: FuelGradeType;
+  code: string;
+  label: string;
+  subtitle: string;
+  stoichAfr: number;
+  requiresUpgrade: boolean;
+  safeBoostMaxBar: number;
+  noteEn: string;
+  noteId: string;
+}[] = [
+  {
+    id: 'regular_87',
+    code: '87',
+    label: 'REGULAR',
+    subtitle: 'E10 blend; 87 AKI',
+    stoichAfr: 14.1,
+    requiresUpgrade: false,
+    safeBoostMaxBar: 1.0,
+    noteEn: 'Lowest knock resistance — avoid high boost or aggressive timing.',
+    noteId: 'Ketahanan knock paling rendah — hindari boost tinggi atau timing terlalu maju.',
+  },
+  {
+    id: 'premium_93',
+    code: '93',
+    label: 'PREMIUM',
+    subtitle: '93 AKI unleaded',
+    stoichAfr: 14.4,
+    requiresUpgrade: false,
+    safeBoostMaxBar: 1.8,
+    noteEn: 'Solid baseline for street turbo and high-compression NA builds.',
+    noteId: 'Pilihan aman untuk turbo harian dan mesin NA kompresi tinggi.',
+  },
+  {
+    id: 'e85',
+    code: 'E85',
+    label: 'E85',
+    subtitle: '85% ethanol flex',
+    stoichAfr: 9.8,
+    requiresUpgrade: true,
+    safeBoostMaxBar: 2.8,
+    noteEn: 'High octane and cooling; needs higher fuel flow and flex-compatible hardware.',
+    noteId: 'Oktan & pendinginan tinggi; butuh suplai bensin & part kompatibel E85.',
+  },
+  {
+    id: 'm100',
+    code: 'M100',
+    label: 'M100',
+    subtitle: '100% methanol',
+    stoichAfr: 6.4,
+    requiresUpgrade: true,
+    safeBoostMaxBar: 3.4,
+    noteEn: 'Massive cooling & knock margin; consumes far more fuel per pull.',
+    noteId: 'Pendinginan ruang bakar sangat tinggi; konsumsi bahan bakar jauh lebih boros.',
+  },
+  {
+    id: 'n90',
+    code: 'N90',
+    label: 'NITRO 90',
+    subtitle: '90% nitromethane',
+    stoichAfr: 1.7,
+    requiresUpgrade: true,
+    safeBoostMaxBar: 4.0,
+    noteEn: 'Extreme drag fuel with huge cylinder pressure — use rich maps and strong internals.',
+    noteId: 'Bahan bakar drag ekstrem — wajib campuran kaya & jeroan mesin kuat.',
+  },
+];
 
 export const ASPIRATION_OPTIONS: {
   id: AspirationType;
@@ -385,6 +454,8 @@ export function createDefaultPreset(setup: VehicleSetup): TuningState {
       tirePressureRear: mid(bands.tirePressureRear, 1, 0.1),
       wheelOffsetFront: 0,
       wheelOffsetRear: 0,
+      arbFront: goal === 'track' ? 50000 : goal === 'drift' ? 45000 : goal === 'rally' ? 18000 : 40000,
+      arbRear: goal === 'track' ? 35000 : goal === 'drift' ? 28000 : goal === 'rally' ? 15000 : 25000,
     },
     alignment: {
       camberFront: mid(bands.camberFront, 2),
@@ -406,15 +477,18 @@ export function createDefaultPreset(setup: VehicleSetup): TuningState {
       centerPowerLockPct: goal === 'drag' ? 40 : goal === 'rally' ? 35 : 25,
       centerCoastLockPct: goal === 'rally' ? 12 : 4,
       centerPreloadNm: goal === 'drag' ? 45 : 25,
+      frontFinalDrive: finalDrive,
       frontPowerLockPct: goal === 'drag' ? 35 : goal === 'rally' ? 30 : 25,
       frontCoastLockPct: goal === 'rally' ? 10 : 4,
       frontPreloadNm: goal === 'drag' ? 120 : 100,
+      rearFinalDrive: finalDrive,
       rearPowerLockPct: goal === 'drift' ? 85 : goal === 'drag' ? 50 : 25,
       rearCoastLockPct: goal === 'drift' ? 75 : 25,
       rearPreloadNm: goal === 'drift' ? 180 : 100,
     },
     engine: {
       targetAfr,
+      fuelGrade: isBoosted || goal === 'track' || goal === 'drag' ? 'premium_93' : 'regular_87',
       ignitionTimingDeg: isDiesel ? 14 : isBoosted ? 16 : 26,
       boostOverride: isBoosted,
       boostControlMode: 'per_gear',
@@ -440,6 +514,10 @@ export function createDefaultPreset(setup: VehicleSetup): TuningState {
       exhaustMetallicDb: 0,
       exhaustResonanceDb: 0,
       exhaustTimbreDb: 0,
+      n2oEnabled: false,
+      n2oMinGear: 2,
+      n2oBottleLiters: 15,
+      n2oMinRpm: 2000,
     },
     transmission: {
       type: transType,

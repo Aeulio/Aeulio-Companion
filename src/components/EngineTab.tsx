@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Flame, MessageCircle, RotateCcw, SlidersHorizontal, Table2, Volume2, Zap } from 'lucide-react';
+import { FUEL_GRADE_OPTIONS } from '../data/presets';
 import { DecelMode, EngineTune, OptimizationState, VehicleSetup } from '../types/tuning';
 import { useI18n } from '../i18n/I18nContext';
 import { FuelIgnitionMaps } from './FuelIgnitionMaps';
@@ -125,7 +126,9 @@ export function EngineTab({
 
   const timingDeltaFromStock = values.ignitionTimingDeg - defaults.ignitionTimingDeg;
   const antiLagModSec = Math.round(values.maxAntiLagPower * 5000);
-  const fuelLabel = isDiesel ? 'Diesel' : values.targetAfr < 11.4 ? 'E85 / Race' : 'E10 92 AKI';
+  const activeFuel =
+    FUEL_GRADE_OPTIONS.find((f) => f.id === values.fuelGrade) ?? FUEL_GRADE_OPTIONS[0];
+  const fuelLabel = isDiesel ? 'Diesel' : `${activeFuel.code} · ${activeFuel.label}`;
 
   return (
     <div className="space-y-6">
@@ -228,6 +231,63 @@ export function EngineTab({
             </button>
           </div>
         </div>
+
+        {/* BeamNG Fuel Type Selector */}
+        {!isDiesel && (
+          <div className="rounded bg-[#0c0c0f] border border-zinc-800 p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-zinc-200">
+                {en ? 'Fuel Type (BeamNG Tank)' : 'Tipe Bahan Bakar (Tangki BeamNG)'}
+              </span>
+              <span className="font-mono text-[11px] text-zinc-400">
+                {activeFuel.subtitle} · Stoich {activeFuel.stoichAfr.toFixed(1)}:1
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              {FUEL_GRADE_OPTIONS.map((opt) => {
+                const selected = values.fuelGrade === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onChange({ fuelGrade: opt.id })}
+                    className={`relative flex flex-col items-center justify-center rounded border px-2.5 py-2.5 transition-colors cursor-pointer ${
+                      selected
+                        ? 'border-orange-500 bg-orange-500/15 text-zinc-50'
+                        : 'border-zinc-700/90 bg-[#141418] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
+                    }`}
+                  >
+                    <span className="text-[10px] font-bold tracking-wider text-zinc-400">
+                      {opt.label}
+                    </span>
+                    <span className={`mt-0.5 font-mono text-base font-extrabold italic leading-none ${selected ? 'text-orange-400' : 'text-zinc-100'}`}>
+                      {opt.code}
+                    </span>
+                    {opt.requiresUpgrade && (
+                      <span
+                        title={en ? 'Requires upgraded fuel system' : 'Butuh upgrade fuel system'}
+                        className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-rose-400"
+                      />
+                    )}
+                    <span
+                      className={`mt-1.5 h-0.5 w-6 rounded-full ${
+                        selected ? 'bg-orange-500' : 'bg-zinc-700'
+                      }`}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-zinc-400">
+              {en ? activeFuel.noteEn : activeFuel.noteId}
+              {activeFuel.requiresUpgrade
+                ? en
+                  ? ' (Dot indicates upgraded/flex-compatible fuel hardware.)'
+                  : ' (Titik merah menandakan butuh part fuel system kompatibel.)'
+                : ''}
+            </p>
+          </div>
+        )}
 
         {ecuMode === 'advanced' ? (
           <FuelIgnitionMaps
@@ -451,6 +511,89 @@ export function EngineTab({
           </div>
         </section>
       )}
+
+      {/* Nitrous Oxide (N2O) */}
+      <section className="cockpit-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-800">
+          <div className="flex items-start gap-2.5">
+            <Zap className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+            <div>
+              <h3 className="font-display font-semibold text-base text-zinc-50">
+                Nitrous Oxide (N2O)
+              </h3>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                {en
+                  ? 'Turn on only if you installed a Nitrous Oxide bottle/kit in BeamNG.'
+                  : 'Aktifkan jika mobil sudah dipasang part Nitrous Oxide (NOS/N2O) di BeamNG.'}
+              </p>
+            </div>
+          </div>
+
+          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded bg-[#0c0c0f] border border-zinc-700 text-xs font-medium text-zinc-100 cursor-pointer select-none shrink-0">
+            <input
+              type="checkbox"
+              checked={values.n2oEnabled}
+              onChange={(e) => onChange({ n2oEnabled: e.target.checked })}
+              className="accent-orange-500 w-4 h-4 cursor-pointer"
+            />
+            {en ? 'Use Nitrous Oxide (N2O)' : 'Pakai Nitrous Oxide (N2O)'}
+          </label>
+        </div>
+
+        {!values.n2oEnabled ? (
+          <p className="text-xs text-zinc-400">
+            {en
+              ? 'Nitrous Oxide controls are hidden. Toggle the option above if your car carries an N2O bottle.'
+              : 'Slider Nitrous Oxide disembunyikan. Nyalakan toggle di atas kalau mobil kamu sudah pasang tabung N2O.'}
+          </p>
+        ) : (
+          <div className="grid md:grid-cols-3 gap-5">
+            <div className="cockpit-well px-4 py-2">
+              <SliderControl
+                label="Minimum Gear"
+                value={values.n2oMinGear}
+                min={1}
+                max={Math.max(6, gearCount)}
+                step={1}
+                unit="Gear"
+                defaultValue={optActive ? defaults.n2oMinGear : undefined}
+                hint={en ? 'Usually 2nd gear or higher to prevent launch wheelspin.' : 'Biasanya minimal gigi 2 biar nggak langsung wheelspin pas launch.'}
+                onChange={(v) => onChange({ n2oMinGear: v })}
+              />
+            </div>
+            <div className="cockpit-well px-4 py-2">
+              <SliderControl
+                label={en ? 'Bottle Capacity' : 'Kapasitas Tabung'}
+                value={values.n2oBottleLiters}
+                min={5}
+                max={200}
+                step={1}
+                unit="Liters"
+                defaultValue={optActive ? defaults.n2oBottleLiters : undefined}
+                hint={
+                  en
+                    ? 'Matches the Liters slider (some BeamNG builds mislabel it as "Minimum RPM").'
+                    : 'Sesuai slider satuan Liters di BeamNG (sebagian mod salah kasih label "Minimum RPM").'
+                }
+                onChange={(v) => onChange({ n2oBottleLiters: v })}
+              />
+            </div>
+            <div className="cockpit-well px-4 py-2">
+              <SliderControl
+                label="Minimum RPM"
+                value={values.n2oMinRpm}
+                min={1000}
+                max={8000}
+                step={100}
+                unit="RPM"
+                defaultValue={optActive ? defaults.n2oMinRpm : undefined}
+                hint={en ? '2800–3500 RPM is safer against low-RPM knock.' : 'Kisaran 2800–3500 RPM lebih aman dari knock di RPM rendah.'}
+                onChange={(v) => onChange({ n2oMinRpm: v })}
+              />
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* Decel / Overrun + Afterfire + Exhaust EQ */}
       <div className="grid xl:grid-cols-2 gap-6">

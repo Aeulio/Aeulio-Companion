@@ -975,22 +975,22 @@ export function TelemetryTab({
                           <li>
                             {en ? (
                               <>
-                                Verify <code className="font-mono text-orange-300">rls_telemetry_sender.lua</code> is inside your <strong className="text-zinc-200">active</strong> BeamNG folder (<code className="font-mono text-zinc-300">...\current\lua\vehicle\extensions\auto\</code> on v0.37+, or <code className="font-mono text-zinc-300">...\0.xx\...</code> on older versions).
+                                Verify the mod is inside your <strong className="text-zinc-200">User Folder</strong> (not Steam root): <code className="font-mono text-zinc-300">...\current\mods\unpacked\rls_telemetry\lua\vehicle\extensions\auto\</code>.
                               </>
                             ) : (
                               <>
-                                Pastikan <code className="font-mono text-orange-300">rls_telemetry_sender.lua</code> ada di folder BeamNG yang <strong className="text-zinc-200">aktif</strong> (<code className="font-mono text-zinc-300">...\current\lua\vehicle\extensions\auto\</code> untuk v0.37+, atau <code className="font-mono text-zinc-300">...\0.xx\...</code> di versi lama).
+                                Pastikan mod ada di <strong className="text-zinc-200">User Folder</strong> (bukan root Steam): <code className="font-mono text-zinc-300">...\current\mods\unpacked\rls_telemetry\lua\vehicle\extensions\auto\</code>.
                               </>
                             )}
                           </li>
                           <li>
                             {en ? (
                               <>
-                                In BeamNG, press <code className="font-mono text-zinc-200">Ctrl+R</code> to respawn the car and <code className="font-mono text-zinc-200">Ctrl+L</code> to reload Lua (or run <code className="font-mono text-orange-300">extensions.load(&apos;rls_telemetry_sender&apos;)</code> in the <code className="font-mono text-zinc-200">~</code> console).
+                                If <code className="font-mono text-zinc-200">UDP 4444</code> works but <code className="font-mono text-amber-300">4446</code> stays 0, BeamNG&apos;s network sandbox blocks custom Lua sockets. Add <code className="font-mono text-orange-300">-nosandbox</code> to BeamNG&apos;s Steam Launch Options, then restart the game (or press <code className="font-mono text-zinc-200">Ctrl+R</code> / <code className="font-mono text-zinc-200">Ctrl+L</code>).
                               </>
                             ) : (
                               <>
-                                Di BeamNG, tekan <code className="font-mono text-zinc-200">Ctrl+R</code> untuk respawn mobil dan <code className="font-mono text-zinc-200">Ctrl+L</code> untuk reload Lua (atau ketik <code className="font-mono text-orange-300">extensions.load(&apos;rls_telemetry_sender&apos;)</code> di console <code className="font-mono text-zinc-200">~</code>).
+                                Kalau <code className="font-mono text-zinc-200">UDP 4444</code> sudah jalan tapi <code className="font-mono text-amber-300">4446</code> tetap 0, sandbox jaringan BeamNG memblokir socket Lua. Tambahkan <code className="font-mono text-orange-300">-nosandbox</code> di Launch Options Steam BeamNG lalu restart game (atau tekan <code className="font-mono text-zinc-200">Ctrl+R</code> / <code className="font-mono text-zinc-200">Ctrl+L</code>).
                               </>
                             )}
                           </li>

@@ -438,6 +438,30 @@ export function evaluateMechanicAdvice(
   // 7B. RACE DIFFERENTIAL
   if (diff && diff.hasRaceDiff) {
     const isAllWheelDiff = setup.drivetrain === 'awd' || setup.drivetrain === '4wd';
+    if (
+      isAllWheelDiff &&
+      Math.abs(diff.frontFinalDrive - diff.rearFinalDrive) > 0.01
+    ) {
+      const targetFd = Number(diff.frontFinalDrive.toFixed(2));
+      advice.push({
+        id: 'diff-final-drive-mismatch',
+        severity: 'critical',
+        category: 'transmission',
+        title: en
+          ? 'Front & rear final drive ratios do not match'
+          : 'Final Drive Gear Ratio depan & belakang berbeda',
+        message: en
+          ? `Front ${diff.frontFinalDrive.toFixed(2)}:1 vs Rear ${diff.rearFinalDrive.toFixed(2)}:1 causes severe ${setup.drivetrain.toUpperCase()} drivetrain binding, heat, and instability. Match both axles.`
+          : `Depan ${diff.frontFinalDrive.toFixed(2)}:1 vs Belakang ${diff.rearFinalDrive.toFixed(2)}:1 bikin drivetrain ${setup.drivetrain.toUpperCase()} mengunci (binding), panas, dan selip liar. Samakan keduanya.`,
+        currentText: `${diff.frontFinalDrive.toFixed(2)} / ${diff.rearFinalDrive.toFixed(2)}`,
+        targetText: `${targetFd.toFixed(2)}:1`,
+        fixLabel: fixLbl,
+        patch: {
+          differentials: { frontFinalDrive: targetFd, rearFinalDrive: targetFd },
+          transmission: { finalDrive: targetFd },
+        },
+      });
+    }
     if (isAllWheelDiff && setup.goal === 'drift' && diff.centerTorqueSplitPct < 70) {
       advice.push({
         id: 'diff-center-drift-split',
@@ -501,6 +525,96 @@ export function evaluateMechanicAdvice(
 
   // 8. ENGINE MANAGEMENT
   if (!isEv) {
+    if (!isDiesel) {
+      const peakBoost =
+        eng.boostByGear.length > 0 ? Math.max(...eng.boostByGear) : 0;
+      if (
+        eng.fuelGrade === 'regular_87' &&
+        (isBoosted || eng.boostOverride) &&
+        peakBoost > 1.0
+      ) {
+        advice.push({
+          id: 'fuel-87-high-boost',
+          severity: 'critical',
+          category: 'engine',
+          title: en ? '87 Regular fuel running high boost' : 'Bensin 87 Regular dipakai di boost tinggi',
+          message: en
+            ? `Peak boost ${peakBoost.toFixed(2)} Bar on Regular 87 AKI risks severe knock. Switch to Premium 93 or E85.`
+            : `Boost puncak ${peakBoost.toFixed(2)} Bar pakai bensin 87 AKI sangat rawan knocking. Ganti ke Premium 93 atau E85.`,
+          currentText: '87 Regular',
+          targetText: '93 Premium',
+          fixLabel: fixLbl,
+          patch: { engine: { fuelGrade: 'premium_93' } },
+        });
+      } else if (
+        (eng.fuelGrade === 'e85' || eng.fuelGrade === 'm100' || eng.fuelGrade === 'n90') &&
+        eng.targetAfr > 12.2
+      ) {
+        const fuelName = eng.fuelGrade.toUpperCase();
+        advice.push({
+          id: 'fuel-race-lean-afr',
+          severity: 'warning',
+          category: 'engine',
+          title: en ? `${fuelName} target AFR looks too lean` : `Target AFR terlalu kering untuk ${fuelName}`,
+          message: en
+            ? `Alcohol and nitromethane race fuels (${fuelName}) need richer fueling under load. Pull Target AFR down toward 11.2 or richer.`
+            : `Bahan bakar balap (${fuelName}) butuh suplai lebih kaya saat beban tinggi. Turunkan Target AFR ke sekitar 11.2 atau lebih rich.`,
+          currentText: `${eng.targetAfr.toFixed(1)} AFR`,
+          targetText: '11.2 AFR',
+          fixLabel: fixLbl,
+          patch: { engine: { targetAfr: 11.2 } },
+        });
+      }
+    }
+
+    if (eng.n2oEnabled) {
+      if (!isDiesel && eng.targetAfr > 12.2) {
+        advice.push({
+          id: 'n2o-lean-afr',
+          severity: 'critical',
+          category: 'engine',
+          title: en ? 'AFR too lean with Nitrous Oxide active' : 'AFR terlalu kering saat N2O aktif',
+          message: en
+            ? `Nitrous injects extra oxygen into the cylinders. Target AFR ${eng.targetAfr.toFixed(1)} risks severe detonation — richen to 11.2–11.6.`
+            : `Nitrous menyuntikkan oksigen ekstra ke ruang bakar. Target AFR ${eng.targetAfr.toFixed(1)} rawan knocking parah — tebalkan ke 11.2–11.6.`,
+          currentText: `${eng.targetAfr.toFixed(1)} AFR`,
+          targetText: '11.4 AFR',
+          fixLabel: fixLbl,
+          patch: { engine: { targetAfr: 11.4 } },
+        });
+      }
+      if (eng.n2oMinGear <= 1) {
+        advice.push({
+          id: 'n2o-gear-one-warning',
+          severity: 'warning',
+          category: 'engine',
+          title: en ? 'N2O armed in 1st gear' : 'N2O aktif mulai gigi 1',
+          message: en
+            ? 'Spraying nitrous in 1st gear spikes wheel torque off the line and triggers wheelspin. Raise Minimum Gear to 2.'
+            : 'N2O aktif di gigi 1 bikin torsi meledak terlalu awal dan rawan wheelspin. Naikkan Minimum Gear ke 2.',
+          currentText: `${eng.n2oMinGear} Gear`,
+          targetText: '2 Gear',
+          fixLabel: fixLbl,
+          patch: { engine: { n2oMinGear: 2 } },
+        });
+      }
+      if (eng.n2oMinRpm < 2500) {
+        advice.push({
+          id: 'n2o-low-rpm-warning',
+          severity: 'warning',
+          category: 'engine',
+          title: en ? 'N2O Minimum RPM too low' : 'Minimum RPM N2O terlalu rendah',
+          message: en
+            ? `Arming N2O at ${eng.n2oMinRpm} RPM spikes cylinder pressure under heavy load. Raise to 3000 RPM for safer torque delivery.`
+            : `Menyemprot N2O di ${eng.n2oMinRpm} RPM membebani piston & stang piston. Naikkan ke 3000 RPM biar lebih aman.`,
+          currentText: `${eng.n2oMinRpm} RPM`,
+          targetText: '3000 RPM',
+          fixLabel: fixLbl,
+          patch: { engine: { n2oMinRpm: 3000 } },
+        });
+      }
+    }
+
     if (!isDiesel && isBoosted && eng.targetAfr > 12.6) {
       advice.push({
         id: 'afr-lean-boost',

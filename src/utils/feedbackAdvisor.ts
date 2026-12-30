@@ -613,6 +613,10 @@ export function analyzeUserFeedback(
         const tallerFd = Number(clamp(tr.finalDrive * (topGearMaxSpeed / idealTopSpeed), 1.8, 6.8).toFixed(2));
         if (Math.abs(tallerFd - tr.finalDrive) >= 0.05) {
           nextTr.finalDrive = tallerFd;
+          if (diff.hasRaceDiff) {
+            nextDiff.frontFinalDrive = tallerFd;
+            nextDiff.rearFinalDrive = tallerFd;
+          }
           changes.push({
             label: en ? 'Final Drive (More Headroom)' : 'Final Drive (Napas Top Gear)',
             fromText: tr.finalDrive.toFixed(2),
@@ -628,6 +632,10 @@ export function analyzeUserFeedback(
         const shorterFd = Number(clamp(tr.finalDrive * Math.min(1.16, topGearMaxSpeed / (neededTrapKmh * 1.24)), 2.2, 6.8).toFixed(2));
         if (Math.abs(shorterFd - tr.finalDrive) >= 0.05) {
           nextTr.finalDrive = shorterFd;
+          if (diff.hasRaceDiff) {
+            nextDiff.frontFinalDrive = shorterFd;
+            nextDiff.rearFinalDrive = shorterFd;
+          }
           changes.push({
             label: en ? 'Final Drive (Faster Launch Accel)' : 'Final Drive (Akselerasi Lebih Rapat)',
             fromText: tr.finalDrive.toFixed(2),
@@ -1021,6 +1029,10 @@ export function analyzeUserFeedback(
     if (/nanjak|tanjak|kargo|berat|gigi\s*panjang|uphill|cargo|struggle/.test(q)) {
       const nextFd = Number(clamp(tr.finalDrive + 0.3, 1.5, 7.2).toFixed(2));
       nextTr.finalDrive = nextFd;
+      if (diff.hasRaceDiff) {
+        nextDiff.frontFinalDrive = nextFd;
+        nextDiff.rearFinalDrive = nextFd;
+      }
       changes.push({
         label: en ? 'Final Drive (Shorter)' : 'Final Drive (Lebih Pendek)',
         fromText: tr.finalDrive.toFixed(2),
@@ -1034,6 +1046,10 @@ export function analyzeUserFeedback(
     } else {
       const nextFd = Number(clamp(tr.finalDrive - 0.25, 1.5, 7.2).toFixed(2));
       nextTr.finalDrive = nextFd;
+      if (diff.hasRaceDiff) {
+        nextDiff.frontFinalDrive = nextFd;
+        nextDiff.rearFinalDrive = nextFd;
+      }
       changes.push({
         label: en ? 'Final Drive (Taller)' : 'Final Drive (Lebih Panjang)',
         fromText: tr.finalDrive.toFixed(2),
@@ -1045,6 +1061,90 @@ export function analyzeUserFeedback(
           : 'Final Drive dipanjangkan sedikit agar RPM tol lebih rendah dan napas gigi lebih panjang.'
       );
     }
+  }
+
+  // 11. NITROUS OXIDE (N2O / NOS)
+  if (/\b(n2o|nos|nitrous|nitro)\b/.test(q) && !hasOptimizationIntent) {
+    matchedTopics.push('Nitrous Oxide (N2O)');
+    suggestedTab = 'engine';
+    nextEng.n2oEnabled = true;
+    const safeMinGear = 2;
+    const safeMinRpm = setup.goal === 'drag' ? 3000 : 3200;
+    if (!eng.n2oEnabled || eng.n2oMinGear < safeMinGear) {
+      nextEng.n2oMinGear = safeMinGear;
+      changes.push({
+        label: 'N2O Minimum Gear',
+        fromText: `${eng.n2oMinGear} Gear`,
+        toText: `${safeMinGear} Gear`,
+      });
+    }
+    if (!eng.n2oEnabled || eng.n2oMinRpm < 2800) {
+      nextEng.n2oMinRpm = safeMinRpm;
+      changes.push({
+        label: 'N2O Minimum RPM',
+        fromText: `${eng.n2oMinRpm} RPM`,
+        toText: `${safeMinRpm} RPM`,
+      });
+    }
+    if (!isDiesel && eng.targetAfr > 11.8) {
+      nextEng.targetAfr = 11.4;
+      changes.push({
+        label: 'Target AFR (N2O Safe)',
+        fromText: `${eng.targetAfr.toFixed(2)} AFR`,
+        toText: '11.40 AFR',
+      });
+    }
+    replyParts.push(
+      en
+        ? `Enabled Nitrous Oxide with safer thresholds (Gear ${safeMinGear}+, ${safeMinRpm} RPM+) and richened AFR to protect the engine.`
+        : `Nitrous Oxide diaktifkan dengan setelan aman (mulai Gigi ${safeMinGear}, minimal ${safeMinRpm} RPM) dan AFR ditebalkan agar mesin aman.`
+    );
+  }
+
+  // 12. FUEL TYPE (87 / 93 / E85 / M100 / N90)
+  if (!isDiesel && /\b(87|regular|93|premium|e85|ethanol|etanol|m100|methanol|metanol|n90|nitro\s*90|nitromethane)\b/.test(q) && !hasOptimizationIntent) {
+    matchedTopics.push(en ? 'Fuel Type' : 'Tipe Bahan Bakar');
+    suggestedTab = 'engine';
+    let nextFuel = eng.fuelGrade;
+    let label = '';
+    if (/\b(n90|nitro\s*90|nitromethane)\b/.test(q)) {
+      nextFuel = 'n90';
+      label = 'NITRO 90 (N90)';
+    } else if (/\b(m100|methanol|metanol)\b/.test(q)) {
+      nextFuel = 'm100';
+      label = 'M100 (Methanol)';
+    } else if (/\b(e85|ethanol|etanol)\b/.test(q)) {
+      nextFuel = 'e85';
+      label = 'E85';
+    } else if (/\b(93|premium)\b/.test(q)) {
+      nextFuel = 'premium_93';
+      label = 'PREMIUM 93';
+    } else if (/\b(87|regular)\b/.test(q)) {
+      nextFuel = 'regular_87';
+      label = 'REGULAR 87';
+    }
+    if (nextFuel !== eng.fuelGrade) {
+      nextEng.fuelGrade = nextFuel;
+      changes.push({
+        label: en ? 'Fuel Type' : 'Tipe Bahan Bakar',
+        fromText: eng.fuelGrade.toUpperCase(),
+        toText: label,
+      });
+    }
+    if ((nextFuel === 'e85' || nextFuel === 'm100' || nextFuel === 'n90') && eng.targetAfr > 11.6) {
+      const targetAfr = nextFuel === 'n90' ? 10.6 : nextFuel === 'm100' ? 11.0 : 11.2;
+      nextEng.targetAfr = targetAfr;
+      changes.push({
+        label: 'Target AFR',
+        fromText: `${eng.targetAfr.toFixed(2)} AFR`,
+        toText: `${targetAfr.toFixed(2)} AFR`,
+      });
+    }
+    replyParts.push(
+      en
+        ? `Switched fuel type to ${label}${nextEng.targetAfr ? ' and enriched Target AFR for safety' : ''}.`
+        : `Tipe bahan bakar diganti ke ${label}${nextEng.targetAfr ? ' dan Target AFR ditebalkan agar aman' : ''}.`
+    );
   }
 
   const hasPatch =

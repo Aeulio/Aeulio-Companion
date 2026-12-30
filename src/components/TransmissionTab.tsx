@@ -56,6 +56,44 @@ export function TransmissionTab({
   const [tireWidth, setTireWidth] = useState(245);
   const [tireAspect, setTireAspect] = useState(40);
   const [tireRim, setTireRim] = useState(18);
+  const [linkAxleFd, setLinkAxleFd] = useState(true);
+
+  const isAllWheel = setup.drivetrain === 'awd' || setup.drivetrain === '4wd';
+  const fdMismatch =
+    differentials.hasRaceDiff &&
+    isAllWheel &&
+    Math.abs(differentials.frontFinalDrive - differentials.rearFinalDrive) > 0.01;
+
+  const handleFrontFinalDriveChange = (val: number) => {
+    const fd = Number(val.toFixed(2));
+    if (isAllWheel && linkAxleFd) {
+      onChangeDifferentials({ frontFinalDrive: fd, rearFinalDrive: fd });
+      onChange({ finalDrive: fd });
+    } else {
+      onChangeDifferentials({ frontFinalDrive: fd });
+      onChange({ finalDrive: fd });
+    }
+  };
+
+  const handleRearFinalDriveChange = (val: number) => {
+    const fd = Number(val.toFixed(2));
+    if (isAllWheel && linkAxleFd) {
+      onChangeDifferentials({ frontFinalDrive: fd, rearFinalDrive: fd });
+      onChange({ finalDrive: fd });
+    } else {
+      onChangeDifferentials({ rearFinalDrive: fd });
+      if (setup.drivetrain === 'rwd') {
+        onChange({ finalDrive: fd });
+      }
+    }
+  };
+
+  const handleMatchAxleFinalDrive = () => {
+    const fd = Number(differentials.frontFinalDrive.toFixed(2));
+    onChangeDifferentials({ frontFinalDrive: fd, rearFinalDrive: fd });
+    onChange({ finalDrive: fd });
+    setLinkAxleFd(true);
+  };
 
   const gearTable = useMemo(() => buildGearTable(values), [values]);
   const topRow = gearTable[gearTable.length - 1];
@@ -223,7 +261,13 @@ export function TransmissionTab({
               value={values.finalDrive}
               onChange={(e) => {
                 const v = Number(e.target.value);
-                if (Number.isFinite(v) && v > 0) onChange({ finalDrive: v });
+                if (Number.isFinite(v) && v > 0) {
+                  const fd = Number(v.toFixed(2));
+                  onChange({ finalDrive: fd });
+                  if (differentials.hasRaceDiff && (linkAxleFd || !isAllWheel)) {
+                    onChangeDifferentials({ frontFinalDrive: fd, rearFinalDrive: fd });
+                  }
+                }
               }}
               className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 text-sm font-mono tabular-nums text-zinc-100 focus:border-orange-500 outline-none"
             />
@@ -752,16 +796,51 @@ export function TransmissionTab({
             </div>
           </div>
 
-          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded bg-[#0c0c0f] border border-zinc-700 text-xs font-medium text-zinc-100 cursor-pointer select-none shrink-0">
-            <input
-              type="checkbox"
-              checked={differentials.hasRaceDiff}
-              onChange={(e) => onChangeDifferentials({ hasRaceDiff: e.target.checked })}
-              className="accent-orange-500 w-4 h-4 cursor-pointer"
-            />
-            {en ? 'Use Race Differential' : 'Pakai Race Differential'}
-          </label>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {differentials.hasRaceDiff && isAllWheel && (
+              <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded bg-[#0c0c0f] border border-zinc-700 text-xs font-medium text-zinc-200 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={linkAxleFd}
+                  onChange={(e) => setLinkAxleFd(e.target.checked)}
+                  className="accent-orange-500 w-3.5 h-3.5 cursor-pointer"
+                />
+                {en ? 'Link F/R Final Drive' : 'Samakan Final Drive F/R'}
+              </label>
+            )}
+            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded bg-[#0c0c0f] border border-zinc-700 text-xs font-medium text-zinc-100 cursor-pointer select-none shrink-0">
+              <input
+                type="checkbox"
+                checked={differentials.hasRaceDiff}
+                onChange={(e) => onChangeDifferentials({ hasRaceDiff: e.target.checked })}
+                className="accent-orange-500 w-4 h-4 cursor-pointer"
+              />
+              {en ? 'Use Race Differential' : 'Pakai Race Differential'}
+            </label>
+          </div>
         </div>
+
+        {fdMismatch && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-red-500/60 bg-red-500/10 px-4 py-2.5 text-xs text-red-200">
+            <span>
+              <strong className="text-red-300">
+                {en ? 'AWD/4WD Final Drive mismatch:' : 'Final Drive depan & belakang tidak sama:'}
+              </strong>{' '}
+              {en
+                ? `Front ${differentials.frontFinalDrive.toFixed(2)}:1 vs Rear ${differentials.rearFinalDrive.toFixed(2)}:1 can bind or damage the center diff/transfer case.`
+                : `Depan ${differentials.frontFinalDrive.toFixed(2)}:1 vs Belakang ${differentials.rearFinalDrive.toFixed(2)}:1 bisa bikin drivetrain mengunci (binding) & panas.`}
+            </span>
+            <button
+              type="button"
+              onClick={handleMatchAxleFinalDrive}
+              className="px-2.5 py-1 rounded bg-red-500/20 border border-red-400/60 font-semibold text-red-100 hover:bg-red-500 hover:text-[#101013] transition-colors cursor-pointer shrink-0"
+            >
+              {en
+                ? `Match F/R (${differentials.frontFinalDrive.toFixed(2)}:1)`
+                : `Samakan F/R (${differentials.frontFinalDrive.toFixed(2)}:1)`}
+            </button>
+          </div>
+        )}
 
         {!differentials.hasRaceDiff ? (
           <div className="cockpit-well p-4 text-xs text-zinc-300 leading-relaxed">
@@ -838,6 +917,17 @@ export function TransmissionTab({
                   Front Differential
                 </h4>
                 <SliderControl
+                  label="Final Drive Gear Ratio"
+                  value={differentials.frontFinalDrive}
+                  min={1.5}
+                  max={7.5}
+                  step={0.01}
+                  unit=":1"
+                  defaultValue={optActive ? defaultDifferentials.frontFinalDrive : undefined}
+                  hint={en ? 'Synced with the gear ratio table. Keep equal to Rear on AWD/4WD.' : 'Tersinkron dengan tabel rasio gigi. Di AWD/4WD wajib sama dengan Rear.'}
+                  onChange={handleFrontFinalDriveChange}
+                />
+                <SliderControl
                   label="Power Lock Rate"
                   value={differentials.frontPowerLockPct}
                   min={0}
@@ -875,6 +965,17 @@ export function TransmissionTab({
                 <h4 className="font-display font-semibold text-sm text-zinc-100 pb-2 border-b border-zinc-800 mb-1">
                   Rear Differential
                 </h4>
+                <SliderControl
+                  label="Final Drive Gear Ratio"
+                  value={differentials.rearFinalDrive}
+                  min={1.5}
+                  max={7.5}
+                  step={0.01}
+                  unit=":1"
+                  defaultValue={optActive ? defaultDifferentials.rearFinalDrive : undefined}
+                  hint={en ? 'Keep equal to Front on AWD/4WD to prevent drivetrain binding.' : 'Wajib sama dengan Front di AWD/4WD biar drivetrain nggak binding.'}
+                  onChange={handleRearFinalDriveChange}
+                />
                 <SliderControl
                   label="Power Lock Rate"
                   value={differentials.rearPowerLockPct}

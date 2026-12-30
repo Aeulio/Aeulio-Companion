@@ -236,11 +236,37 @@ export function buildObdSnapshot(
       label: 'Fuel in use',
       value:
         packet.engineSpec?.fuelInUse ??
-        (isEv ? 'Electric' : setup.aspiration === 'diesel' ? 'Diesel' : tune.engine.targetAfr < 11.4 ? 'E85 / Race' : 'E10'),
+        (isEv
+          ? 'Electric'
+          : setup.aspiration === 'diesel'
+            ? 'Diesel'
+            : tune.engine.fuelGrade === 'n90'
+              ? 'Nitro 90 (N90)'
+              : tune.engine.fuelGrade === 'm100'
+                ? 'Methanol (M100)'
+                : tune.engine.fuelGrade === 'e85'
+                  ? 'E85 Ethanol'
+                  : tune.engine.fuelGrade === 'premium_93'
+                    ? 'Premium (93 AKI)'
+                    : 'Regular (87 AKI)'),
     },
     {
       label: 'Fuel octane',
-      value: packet.engineSpec?.fuelOctane ?? (isEv ? '—' : setup.aspiration === 'diesel' ? '50 Cetane' : '92 AKI'),
+      value:
+        packet.engineSpec?.fuelOctane ??
+        (isEv
+          ? '—'
+          : setup.aspiration === 'diesel'
+            ? '50 Cetane'
+            : tune.engine.fuelGrade === 'n90'
+              ? 'N90 Race'
+              : tune.engine.fuelGrade === 'm100'
+                ? 'M100 Race'
+                : tune.engine.fuelGrade === 'e85'
+                  ? 'E85 (~105 AKI)'
+                  : tune.engine.fuelGrade === 'premium_93'
+                    ? '93 AKI'
+                    : '87 AKI'),
     },
   ];
 
@@ -272,7 +298,11 @@ export function buildObdSnapshot(
           : tune.differentials.hasRaceDiff
             ? `Race Adjustable LSD (${tune.differentials.frontPowerLockPct}% / ${tune.differentials.frontCoastLockPct}%)`
             : 'Stock Front Differential'),
-    frontFinalDrive: dt?.frontFinalDrive ?? tune.transmission.finalDrive,
+    frontFinalDrive:
+      dt?.frontFinalDrive ??
+      (tune.differentials.hasRaceDiff
+        ? tune.differentials.frontFinalDrive
+        : tune.transmission.finalDrive),
     rearDiff:
       dt?.rearDiff ??
       (setup.drivetrain === 'fwd'
@@ -284,7 +314,11 @@ export function buildObdSnapshot(
           : tune.differentials.hasRaceDiff
             ? `Race Adjustable LSD (${tune.differentials.rearPowerLockPct}% / ${tune.differentials.rearCoastLockPct}%)`
             : 'Stock Rear Differential'),
-    rearFinalDrive: dt?.rearFinalDrive ?? tune.transmission.finalDrive,
+    rearFinalDrive:
+      dt?.rearFinalDrive ??
+      (tune.differentials.hasRaceDiff
+        ? tune.differentials.rearFinalDrive
+        : tune.transmission.finalDrive),
     rearPreloadNm: Math.round(
       dt?.rearPreloadNm ??
         (tune.differentials.hasRaceDiff

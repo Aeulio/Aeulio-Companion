@@ -277,6 +277,17 @@ export function SuspensionTab({
             {en ? 'Front Axle' : 'Poros Depan (Front)'}
           </h3>
           <SliderControl
+            label={en ? 'Front Anti-Roll Spring Rate' : 'Anti-Roll Spring Rate Depan'}
+            value={values.arbFront}
+            min={0}
+            max={120000}
+            step={1000}
+            unit="N/m"
+            defaultValue={optActive ? defaults.arbFront : undefined}
+            hint={en ? 'Controls front sway bar roll stiffness.' : 'Mengatur kekakuan sway bar depan saat menikung.'}
+            onChange={(v) => onChange({ arbFront: v })}
+          />
+          <SliderControl
             label={en ? 'Front Spring Rate' : 'Spring Rate Depan'}
             value={values.springFront}
             min={bands.springFront.min}
@@ -357,6 +368,17 @@ export function SuspensionTab({
           <h3 className="font-display font-semibold text-base text-zinc-50 pb-2 border-b border-zinc-800 mb-2">
             {en ? 'Rear Axle' : 'Poros Belakang (Rear)'}
           </h3>
+          <SliderControl
+            label={en ? 'Rear Anti-Roll Spring Rate' : 'Anti-Roll Spring Rate Belakang'}
+            value={values.arbRear}
+            min={0}
+            max={120000}
+            step={1000}
+            unit="N/m"
+            defaultValue={optActive ? defaults.arbRear : undefined}
+            hint={en ? 'Controls rear sway bar roll stiffness.' : 'Mengatur kekakuan sway bar belakang saat menikung.'}
+            onChange={(v) => onChange({ arbRear: v })}
+          />
           <SliderControl
             label={en ? 'Rear Spring Rate' : 'Spring Rate Belakang'}
             value={values.springRear}

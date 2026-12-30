@@ -497,8 +497,8 @@ export function SettingsPage({
 
                 <p className="text-[11px] text-zinc-400 pt-0.5">
                   {en
-                    ? 'Pick your BeamNG user folder (for example F:\\Beamng Userdata). On BeamNG v0.37+, the app targets the active current\\ subfolder automatically. After installing, press Ctrl+R (respawn car) and Ctrl+L (reload Lua) in BeamNG.'
-                    : 'Pilih folder data BeamNG kamu (misal F:\\Beamng Userdata). Di BeamNG v0.37+, aplikasi otomatis mengarah ke subfolder current\\ yang aktif. Setelah terpasang, tekan Ctrl+R (respawn mobil) dan Ctrl+L (reload Lua) di BeamNG.'}
+                    ? 'Keep the file in your BeamNG User Folder (not the Steam game root). On v0.37+ (including 0.41), the app installs an unpacked mod under current\\mods\\unpacked\\rls_telemetry\\. If UDP 4444 works but UDP 4446 stays 0, BeamNG’s network sandbox is blocking Lua sockets: add -nosandbox to BeamNG Steam Launch Options, then restart the game.'
+                    : 'Taruh di folder User BeamNG (bukan folder instalasi Steam). Di v0.37+ (termasuk 0.41), aplikasi memasangnya sebagai mod unpacked di current\\mods\\unpacked\\rls_telemetry\\. Kalau UDP 4444 sudah jalan tapi UDP 4446 tetap 0, tambahkan -nosandbox di Launch Options Steam BeamNG lalu restart game.'}
                 </p>
 
                 {inDesktopApp && udpStatus && (

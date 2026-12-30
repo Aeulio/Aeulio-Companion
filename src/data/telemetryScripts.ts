@@ -179,10 +179,9 @@ export const BEAMNG_LUA_TELEMETRY_SCRIPT = `-- rls_telemetry_sender.lua
 -- Sends extended data (4-corner suspension, Tire Slip, AFR/Fuel/Timing, G-Force, Roll/Pitch)
 -- to beamng_udp_bridge.py or the Windows desktop app on UDP 127.0.0.1:4446
 --
--- INSTALL (pick one):
---   A. Auto-load (BeamNG 0.37+): <UserFolder>/current/lua/vehicle/extensions/auto/rls_telemetry_sender.lua
---   B. Auto-load (BeamNG <=0.36): <UserFolder>/<0.xx>/lua/vehicle/extensions/auto/rls_telemetry_sender.lua
---   C. Manual console (~):       extensions.load('rls_telemetry_sender')
+-- INSTALL (auto via desktop app):
+--   <UserFolder>/current/mods/unpacked/rls_telemetry/lua/vehicle/extensions/auto/rls_telemetry_sender.lua
+--   If UDP 4446 stays 0 while OutGauge 4444 works, add -nosandbox to BeamNG Steam Launch Options.
 
 local M = {}
 
@@ -193,6 +192,7 @@ local TARGET_PORT = 4446
 local SEND_INTERVAL = 1 / 30
 local timer = 0
 local warnedNoSocket = false
+local warnedSendErr = false
 
 local baselineHeight = {}
 local prevPosMm = {}
@@ -436,7 +436,11 @@ local function updateGFX(dt)
   if jsonEncode then
     local ok, encoded = pcall(jsonEncode, packet)
     if ok and encoded then
-      pcall(function() udp:sendto(encoded, TARGET_IP, TARGET_PORT) end)
+      local sendOk, sent, err = pcall(function() return udp:sendto(encoded, TARGET_IP, TARGET_PORT) end)
+      if (not sendOk or not sent) and not warnedSendErr then
+        warnedSendErr = true
+        log("E", "rls_telemetry_sender", "UDP 4446 send failed (check -nosandbox Steam flag): " .. tostring(err or sent))
+      end
     end
   end
 end

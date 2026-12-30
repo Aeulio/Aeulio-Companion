@@ -109,3 +109,14 @@ test('normalizeTelemetryPacket keeps wheels null when Lua sends empty wheels obj
   const withEmptyArr = normalizeTelemetryPacket({ source: 'extended', rpm: 1500, wheels: [] }, idle, 7800);
   assert.equal(withEmptyArr.wheels, null);
 });
+
+test('BEAMNG_LUA_TELEMETRY_SCRIPT includes UDP lifecycle, error logging, and unpacked mod guidance', async () => {
+  const { BEAMNG_LUA_TELEMETRY_SCRIPT } = await import('../data/telemetryScripts.ts');
+  assert.ok(BEAMNG_LUA_TELEMETRY_SCRIPT.includes('ensureUdp'));
+  assert.ok(BEAMNG_LUA_TELEMETRY_SCRIPT.includes('udp:sendto'));
+  assert.ok(BEAMNG_LUA_TELEMETRY_SCRIPT.includes('onExtensionUnloaded'));
+  assert.ok(BEAMNG_LUA_TELEMETRY_SCRIPT.includes('warnedSendErr'));
+  assert.ok(BEAMNG_LUA_TELEMETRY_SCRIPT.includes('mods/unpacked/rls_telemetry'));
+  assert.ok(BEAMNG_LUA_TELEMETRY_SCRIPT.includes('-nosandbox'));
+});
+

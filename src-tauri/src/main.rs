@@ -315,31 +315,41 @@ fn path_last_lower(path: &Path) -> Option<String> {
         .map(|s| s.to_ascii_lowercase())
 }
 
-fn resolve_custom_lua_target_dirs(chosen: &Path) -> Vec<PathBuf> {
+fn unpacked_mod_lua_dir(root: &Path) -> PathBuf {
+    root.join("mods")
+        .join("unpacked")
+        .join("rls_telemetry")
+        .join("lua")
+        .join("vehicle")
+        .join("extensions")
+        .join("auto")
+}
+
+fn resolve_custom_lua_target_dirs(chosen: &Path) -> Vec<(PathBuf, Option<PathBuf>)> {
     let name = path_last_lower(chosen);
     let parent_name = chosen.parent().and_then(path_last_lower);
 
     if name.as_deref() == Some("auto") && parent_name.as_deref() == Some("extensions") {
-        return vec![chosen.to_path_buf()];
+        return vec![(chosen.to_path_buf(), None)];
     }
     if name.as_deref() == Some("extensions") && parent_name.as_deref() == Some("vehicle") {
-        return vec![chosen.join("auto")];
+        return vec![(chosen.join("auto"), None)];
     }
     if name.as_deref() == Some("vehicle") && parent_name.as_deref() == Some("lua") {
-        return vec![chosen.join("extensions").join("auto")];
+        return vec![(chosen.join("extensions").join("auto"), None)];
     }
     if name.as_deref() == Some("lua") {
-        return vec![chosen.join("vehicle").join("extensions").join("auto")];
+        return vec![(chosen.join("vehicle").join("extensions").join("auto"), None)];
     }
 
     let mut roots = Vec::new();
     collect_beamng_roots(chosen, &mut roots);
     if roots.is_empty() {
-        vec![chosen.join("lua").join("vehicle").join("extensions").join("auto")]
+        vec![(unpacked_mod_lua_dir(chosen), Some(chosen.to_path_buf()))]
     } else {
         roots
             .into_iter()
-            .map(|r| r.join("lua").join("vehicle").join("extensions").join("auto"))
+            .map(|r| (unpacked_mod_lua_dir(&r), Some(r)))
             .collect()
     }
 }
@@ -491,7 +501,7 @@ fn install_beamng_lua(
         .map(str::trim)
         .filter(|s| !s.is_empty());
 
-    let target_dirs: Vec<PathBuf> = if let Some(raw_custom) = custom_trimmed {
+    let target_entries: Vec<(PathBuf, Option<PathBuf>)> = if let Some(raw_custom) = custom_trimmed {
         let chosen = Path::new(raw_custom);
         if !chosen.exists() {
             return InstallLuaResult {
@@ -525,20 +535,45 @@ fn install_beamng_lua(
             };
         }
         dirs.into_iter()
-            .map(|dir| dir.join("lua").join("vehicle").join("extensions").join("auto"))
+            .map(|dir| (unpacked_mod_lua_dir(&dir), Some(dir)))
             .collect()
     };
 
     let mut installed = Vec::new();
     let mut last_err = String::new();
-    for target_dir in target_dirs {
+    for (target_dir, root_opt) in target_entries {
         if let Err(e) = fs::create_dir_all(&target_dir) {
             last_err = e.to_string();
             continue;
         }
         let target_file = target_dir.join("rls_telemetry_sender.lua");
         match fs::write(&target_file, lua_content.as_bytes()) {
-            Ok(_) => installed.push(target_file.to_string_lossy().to_string()),
+            Ok(_) => {
+                if let Some(root) = root_opt {
+                    let mod_root = root.join("mods").join("unpacked").join("rls_telemetry");
+                    let info_json = json!({
+                        "name": "RLS Telemetry Sender",
+                        "author": "BeamNG RLS Mechanic Companion",
+                        "description": "Streams live 4-wheel suspension, slip, AFR, and G-force telemetry over local UDP 127.0.0.1:4446.",
+                        "version": "1.1.3"
+                    });
+                    let _ = fs::write(
+                        mod_root.join("info.json"),
+                        serde_json::to_string_pretty(&info_json).unwrap_or_default(),
+                    );
+                    // Clean up legacy loose file to prevent double-loading.
+                    let legacy_loose = root
+                        .join("lua")
+                        .join("vehicle")
+                        .join("extensions")
+                        .join("auto")
+                        .join("rls_telemetry_sender.lua");
+                    if legacy_loose.exists() {
+                        let _ = fs::remove_file(legacy_loose);
+                    }
+                }
+                installed.push(target_file.to_string_lossy().to_string());
+            }
             Err(e) => last_err = e.to_string(),
         }
     }
@@ -559,12 +594,12 @@ fn install_beamng_lua(
             installed_paths: installed.clone(),
             message: if en {
                 format!(
-                    "Installed to {} BeamNG folder(s). Reset or respawn your car in BeamNG if it is already running.",
+                    "Installed unpacked mod to {} BeamNG folder(s). Press Ctrl+R / Ctrl+L in BeamNG (or add -nosandbox in Steam Launch Options if UDP 4446 stays 0).",
                     installed.len()
                 )
             } else {
                 format!(
-                    "Berhasil dipasang ke {} folder BeamNG. Reset atau respawn mobil di BeamNG kalau game sudah terbuka.",
+                    "Terpasang sebagai mod unpacked ke {} folder BeamNG. Tekan Ctrl+R / Ctrl+L di BeamNG (atau tambahkan -nosandbox di Launch Options Steam kalau UDP 4446 tetap 0).",
                     installed.len()
                 )
             },
@@ -584,13 +619,16 @@ fn open_beamng_lua_folder(custom_path: Option<String>) -> bool {
         if !chosen.exists() {
             None
         } else {
-            resolve_custom_lua_target_dirs(chosen).into_iter().next()
+            resolve_custom_lua_target_dirs(chosen)
+                .into_iter()
+                .next()
+                .map(|(dir, _)| dir)
         }
     } else {
         find_beamng_user_dirs()
             .into_iter()
             .next()
-            .map(|first| first.join("lua").join("vehicle").join("extensions").join("auto"))
+            .map(|first| unpacked_mod_lua_dir(&first))
     };
 
     if let Some(target) = first_target {

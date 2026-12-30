@@ -110,6 +110,8 @@ export interface SuspensionTune {
   tirePressureRear: number; // PSI
   wheelOffsetFront: number; // +m
   wheelOffsetRear: number; // +m
+  arbFront: number; // N/m (Anti-Roll Spring Rate Depan)
+  arbRear: number; // N/m (Anti-Roll Spring Rate Belakang)
 }
 
 export interface AlignmentTune {
@@ -133,9 +135,11 @@ export interface DifferentialTune {
   centerPowerLockPct: number; // %
   centerCoastLockPct: number; // %
   centerPreloadNm: number; // N/m
+  frontFinalDrive: number; // :1 (Final Drive Gear Ratio di Front Diff)
   frontPowerLockPct: number; // %
   frontCoastLockPct: number; // %
   frontPreloadNm: number; // N/m
+  rearFinalDrive: number; // :1 (Final Drive Gear Ratio di Rear Diff)
   rearPowerLockPct: number; // %
   rearCoastLockPct: number; // %
   rearPreloadNm: number; // N/m
@@ -143,9 +147,11 @@ export interface DifferentialTune {
 
 export type DecelMode = 'stock' | 'off' | 'custom';
 export type BoostControlMode = 'per_gear' | 'rpm_map';
+export type FuelGradeType = 'regular_87' | 'premium_93' | 'e85' | 'm100' | 'n90';
 
 export interface EngineTune {
   targetAfr: number; // AFR (Simple Mode)
+  fuelGrade: FuelGradeType; // 87, 93, E85, M100, N90 (untuk mesin non-Diesel/EV)
   ignitionTimingDeg: number; // °
   boostOverride: boolean;
   boostControlMode: BoostControlMode;
@@ -171,6 +177,10 @@ export interface EngineTune {
   exhaustMetallicDb: number; // dB
   exhaustResonanceDb: number; // dB
   exhaustTimbreDb: number; // dB
+  n2oEnabled: boolean; // Aktif jika mobil dipasang Nitrous Oxide (N2O)
+  n2oMinGear: number; // Gear minimum N2O aktif
+  n2oBottleLiters: number; // Kapasitas/volume tabung N2O (Liters)
+  n2oMinRpm: number; // RPM minimum N2O aktif
 }
 
 export interface HeavyTruckOptions {

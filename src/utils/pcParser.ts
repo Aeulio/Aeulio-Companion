@@ -123,6 +123,12 @@ export function parseBeamNgPcJson(
       } else {
         ignoredVarsCount++;
       }
+    } else if ((lower.includes('arb') || lower.includes('antiroll') || lower.includes('swaybar')) && lower.endsWith('_f')) {
+      ensureSus().arbFront = Math.round(val);
+      matchedFields.push({ label: 'Anti-Roll Spring Rate Depan', rawKey: key, rawValue: val, mappedValue: `${Math.round(val)} N/m` });
+    } else if ((lower.includes('arb') || lower.includes('antiroll') || lower.includes('swaybar')) && lower.endsWith('_r')) {
+      ensureSus().arbRear = Math.round(val);
+      matchedFields.push({ label: 'Anti-Roll Spring Rate Belakang', rawKey: key, rawValue: val, mappedValue: `${Math.round(val)} N/m` });
     } else if (lower.includes('spring') && lower.endsWith('_f')) {
       ensureSus().springFront = Math.round(val);
       matchedFields.push({ label: 'Spring Rate Depan', rawKey: key, rawValue: val, mappedValue: `${Math.round(val)} N/m` });
@@ -221,6 +227,24 @@ export function parseBeamNgPcJson(
       const rpm = Math.round(val);
       ensureEng().turboTargetRpm = rpm;
       matchedFields.push({ label: 'Turbo Target RPM', rawKey: key, rawValue: val, mappedValue: `${rpm} RPM` });
+    } else if (lower.includes('n2o') && lower.includes('gear')) {
+      const g = Math.max(1, Math.round(val));
+      ensureEng().n2oEnabled = true;
+      ensureEng().n2oMinGear = g;
+      matchedFields.push({ label: 'N2O Minimum Gear', rawKey: key, rawValue: val, mappedValue: `${g} Gear` });
+    } else if (lower.includes('n2o') && lower.includes('rpm')) {
+      const rpm = Math.round(val);
+      ensureEng().n2oEnabled = true;
+      ensureEng().n2oMinRpm = rpm;
+      matchedFields.push({ label: 'N2O Minimum RPM', rawKey: key, rawValue: val, mappedValue: `${rpm} RPM` });
+    } else if (
+      lower.includes('n2o') &&
+      (lower.includes('liter') || lower.includes('bottle') || lower.includes('capacity') || lower.includes('size') || lower.includes('volume'))
+    ) {
+      const liters = Math.max(1, Math.round(val));
+      ensureEng().n2oEnabled = true;
+      ensureEng().n2oBottleLiters = liters;
+      matchedFields.push({ label: 'N2O Bottle Capacity', rawKey: key, rawValue: val, mappedValue: `${liters} Liters` });
     } else if (lower.includes('wastegate')) {
       ensureEng().wastegatePsi = Number(val.toFixed(1));
       ensureEng().boostOverride = true;
@@ -237,8 +261,23 @@ export function parseBeamNgPcJson(
       ensureTr().reverseRatio = Number(Math.abs(val).toFixed(2));
       matchedFields.push({ label: 'Reverse Gear Ratio', rawKey: key, rawValue: val, mappedValue: `${Math.abs(val).toFixed(2)} :1` });
     } else if (lower.includes('finaldrive')) {
-      ensureTr().finalDrive = Number(val.toFixed(2));
-      matchedFields.push({ label: 'Final Drive', rawKey: key, rawValue: val, mappedValue: val.toFixed(2) });
+      const fd = Number(val.toFixed(2));
+      if (lower.includes('_f')) {
+        ensureDiff().frontFinalDrive = fd;
+        ensureTr().finalDrive = fd;
+        matchedFields.push({ label: 'Front Final Drive Ratio', rawKey: key, rawValue: val, mappedValue: `${fd.toFixed(2)} :1` });
+      } else if (lower.includes('_r')) {
+        ensureDiff().rearFinalDrive = fd;
+        if (patch.transmission?.finalDrive === undefined) {
+          ensureTr().finalDrive = fd;
+        }
+        matchedFields.push({ label: 'Rear Final Drive Ratio', rawKey: key, rawValue: val, mappedValue: `${fd.toFixed(2)} :1` });
+      } else {
+        ensureTr().finalDrive = fd;
+        ensureDiff().frontFinalDrive = fd;
+        ensureDiff().rearFinalDrive = fd;
+        matchedFields.push({ label: 'Final Drive Ratio', rawKey: key, rawValue: val, mappedValue: `${fd.toFixed(2)} :1` });
+      }
     } else {
       ignoredVarsCount++;
     }
