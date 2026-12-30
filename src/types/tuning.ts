@@ -440,3 +440,40 @@ export interface ParsedPcResult {
   patch: PartialTuningPatch;
   error?: string;
 }
+
+export type TelemetryWatchMode = 'idle' | 'watching' | 'completed';
+
+export interface TelemetrySessionSummary {
+  sampleCount: number;
+  durationSec: number;
+  maxSpeedKmh: number;
+  maxRpm: number;
+  maxBoostBar: number;
+  minBoostBar: number;
+  maxEngineTempC: number;
+  maxOilTempC: number;
+  minOilPressureBar: number | null;
+  maxWotAfr: number | null;
+  minWotAfr: number | null;
+  boostCutHits: number;
+  maxRollDeg: number;
+  maxPitchDeg: number;
+  maxLatG: number;
+  maxLongG: number;
+  maxFrontSlipPct: number;
+  maxRearSlipPct: number;
+  launchSlipPct: number;
+  frontBottomOuts: number;
+  rearBottomOuts: number;
+  maxShockVelMs: number;
+  runActive: boolean;
+  runCompleted: boolean;
+  runElapsedSec: number;
+  runDistanceM: number;
+  zeroToHundredSec: number | null;
+  sixtyFtSec: number | null;
+  eighthMileSec: number | null;
+  quarterMileSec: number | null;
+  quarterTrapKmh: number | null;
+}
+

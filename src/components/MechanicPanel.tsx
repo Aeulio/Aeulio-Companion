@@ -6,11 +6,15 @@ import {
   ClipboardCheck,
   MessageCircle,
   OctagonAlert,
+  Play,
+  Radio,
   RotateCcw,
   Send,
+  Square,
   Trash2,
   Zap,
 } from 'lucide-react';
+import { LiveTelemetryController } from '../hooks/useLiveTelemetry';
 import {
   AdviceCategory,
   AutoTuneEvent,
@@ -20,6 +24,7 @@ import {
   MechanicAdvice,
   OptimizationState,
   PartialTuningPatch,
+  TelemetrySessionSummary,
   TuningState,
   VehicleSetup,
 } from '../types/tuning';
@@ -45,6 +50,8 @@ interface MechanicPanelProps {
   autoTuneEnabled?: boolean;
   onUndoAutoTune?: (eventId: string) => void;
   onClearAutoTuneLogs?: () => void;
+  telemetry?: LiveTelemetryController;
+  telemetryAnalyzeRequestSeq?: number;
 }
 
 type PanelMode = 'chat' | 'checks';
@@ -115,6 +122,8 @@ export function MechanicPanel({
   autoTuneEnabled = true,
   onUndoAutoTune,
   onClearAutoTuneLogs,
+  telemetry,
+  telemetryAnalyzeRequestSeq = 0,
 }: MechanicPanelProps) {
   const { lang, t } = useI18n();
   const en = lang === 'en';
@@ -126,6 +135,8 @@ export function MechanicPanel({
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const typingTimerRef = useRef<number | null>(null);
+  const lastCompletedSeqRef = useRef<number>(telemetry?.completedRunEvent?.seq ?? 0);
+  const lastAnalyzeReqRef = useRef<number>(telemetryAnalyzeRequestSeq);
 
   const isOptimized = Boolean(optimization?.requested);
   const criticalCount = adviceList.filter((a) => a.severity === 'critical').length;
@@ -153,7 +164,10 @@ export function MechanicPanel({
     }
   }, [messages, isTyping, autoTuneLogs.length, mode]);
 
-  const submitFeedbackText = (text: string) => {
+  const submitFeedbackText = (
+    text: string,
+    overrideSession?: TelemetrySessionSummary
+  ) => {
     const trimmed = text.trim();
     if (!trimmed) return;
 
@@ -174,6 +188,7 @@ export function MechanicPanel({
       dragBaseline,
       goalBaseline,
       optimizationRequested: isOptimized,
+      telemetrySession: overrideSession ?? telemetry?.session,
     });
 
     if (typingTimerRef.current) {
@@ -181,6 +196,9 @@ export function MechanicPanel({
     }
 
     typingTimerRef.current = window.setTimeout(() => {
+      if (rec.armTelemetryWatch && telemetry) {
+        telemetry.armTelemetryWatch();
+      }
       if (rec.unlockOptimization && onUnlockOptimization) {
         onUnlockOptimization(rec.unlockOptimization);
       }
@@ -205,6 +223,44 @@ export function MechanicPanel({
       setMessages((prev) => [...prev, buddyMsg]);
       setIsTyping(false);
     }, 260);
+  };
+
+  // Trigger interactive buddy readout automatically when a watched BeamNG run finishes
+  useEffect(() => {
+    const ev = telemetry?.completedRunEvent;
+    if (!ev || ev.seq <= lastCompletedSeqRef.current) return;
+    lastCompletedSeqRef.current = ev.seq;
+    const prompt = en
+      ? 'Run completed, read telemetry and optimize my setup'
+      : 'Run selesai, baca telemetry dan kasih optimisasi buat setup aku';
+    submitFeedbackText(prompt, ev.summary);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [telemetry?.completedRunEvent?.seq]);
+
+  // Trigger buddy telemetry analysis when clicked from Pit Wall / Telemetry tab
+  useEffect(() => {
+    if (telemetryAnalyzeRequestSeq <= lastAnalyzeReqRef.current) return;
+    lastAnalyzeReqRef.current = telemetryAnalyzeRequestSeq;
+    const prompt = en
+      ? 'Read live telemetry and optimize my setup'
+      : 'Baca telemetry barusan dan kasih optimisasi buat setup aku';
+    submitFeedbackText(prompt, telemetry?.session);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [telemetryAnalyzeRequestSeq]);
+
+  const handleArmWatchClick = () => {
+    if (!telemetry) return;
+    telemetry.armTelemetryWatch();
+    setMode('chat');
+    const buddyMsg: ChatMessage = {
+      id: `buddy-watch-${Date.now()}`,
+      sender: 'buddy',
+      text: en
+        ? `Run watcher is active for ${setup.carName}. Drive or do a pass in BeamNG now, and as soon as you finish (or click Finish & Analyze) I will read your telemetry and optimize your setup.`
+        : `Pantau run udah aktif buat ${setup.carName} kamu. Langsung gas aja di BeamNG sekarang, nanti pas kelar (atau klik Selesai & Analisa) aku langsung baca telemetry dan kasih optimisasi.`,
+      timeLabel: formatChatTime(),
+    };
+    setMessages((prev) => [...prev, buddyMsg]);
   };
 
   const handleFeedbackSubmit = (e: React.FormEvent) => {
@@ -308,6 +364,97 @@ export function MechanicPanel({
             </span>
           </button>
         </div>
+
+        {/* Interactive UDP Telemetry Run Watcher Bar */}
+        {telemetry && (
+          <div
+            data-testid="mechanic-telemetry-bar"
+            className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-md bg-[#101013] border border-zinc-800/90 text-[11px]"
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Radio
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  telemetry.watchMode === 'watching'
+                    ? 'text-emerald-400 animate-pulse'
+                    : telemetry.isLiveConnected
+                      ? 'text-emerald-400'
+                      : 'text-zinc-500'
+                }`}
+              />
+              <span className="text-zinc-300 font-mono truncate">
+                {telemetry.watchMode === 'watching'
+                  ? en
+                    ? `Watching ${telemetry.session.runDistanceM.toFixed(0)}m`
+                    : `Pantau ${telemetry.session.runDistanceM.toFixed(0)}m`
+                  : telemetry.session.sampleCount > 0
+                    ? `${telemetry.session.maxSpeedKmh.toFixed(0)} km/h`
+                    : telemetry.isLiveConnected
+                      ? 'UDP LIVE'
+                      : en
+                        ? 'UDP Standby'
+                        : 'UDP Siaga'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {telemetry.watchMode === 'watching' ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const snap = telemetry.completeTelemetryWatchNow();
+                      submitFeedbackText(
+                        en
+                          ? 'Run finished, analyze telemetry and optimize my setup'
+                          : 'Run selesai, baca telemetry dan kasih optimisasi ya',
+                        snap
+                      );
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-500 text-[#101013] font-semibold hover:bg-emerald-400 cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3 h-3" />
+                    {en ? 'Analyze Run' : 'Analisa Run'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={telemetry.cancelTelemetryWatch}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-700 text-zinc-300 hover:border-zinc-500 cursor-pointer"
+                  >
+                    <Square className="w-2.5 h-2.5" />
+                    {en ? 'Stop' : 'Batal'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleArmWatchClick}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-orange-500/15 border border-orange-500/50 text-orange-300 hover:bg-orange-500 hover:text-[#101013] font-semibold transition-colors cursor-pointer"
+                  >
+                    <Play className="w-3 h-3" />
+                    {en ? 'Watch Run' : 'Pantau Run'}
+                  </button>
+                  {telemetry.session.sampleCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        submitFeedbackText(
+                          en
+                            ? 'Read live telemetry and optimize my setup'
+                            : 'Baca telemetry barusan dan kasih optimisasi ya',
+                          telemetry.session
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-orange-500 text-[#101013] font-semibold hover:bg-orange-400 transition-colors cursor-pointer"
+                    >
+                      {en ? 'Read Data' : 'Baca Data'}
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* MODE 1: CONVERSATIONAL CHAT STREAM */}

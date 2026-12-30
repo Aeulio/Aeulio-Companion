@@ -5,6 +5,7 @@ import {
   GoalBaselineData,
   OptimizationState,
   PartialTuningPatch,
+  TelemetrySessionSummary,
   TuningState,
   VehicleSetup,
 } from '../types/tuning';
@@ -20,6 +21,7 @@ export interface AdvisorContext {
   dragBaseline?: DragTimeMetrics;
   goalBaseline?: GoalBaselineData;
   optimizationRequested?: boolean;
+  telemetrySession?: TelemetrySessionSummary;
 }
 
 export interface FeedbackRecommendation {
@@ -31,7 +33,8 @@ export interface FeedbackRecommendation {
   changes: FeedbackChangePreview[];
   patch?: PartialTuningPatch;
   unlockOptimization?: OptimizationState;
-  suggestedTab?: 'suspension' | 'alignment' | 'engine' | 'transmission' | 'drag_lab';
+  armTelemetryWatch?: boolean;
+  suggestedTab?: 'telemetry' | 'suspension' | 'alignment' | 'engine' | 'transmission' | 'drag_lab';
   createdAt: number;
 }
 
@@ -335,14 +338,39 @@ export function analyzeUserFeedback(
 
   const targetQuarterMileSec = extractTargetQuarterMileSec(q);
   const targetSpeedKmh = extractTargetSpeedKmh(q);
+  const telemetrySession = context?.telemetrySession;
+  const hasTelemetryData = Boolean(telemetrySession && telemetrySession.sampleCount > 0);
+  const hasTelemetryIntent =
+    /telemetry|telemetri|udp|baca\s*(run|data|live|sensor)|pantau|rekam\s*(run|drag)|lagi\s*(drag|balap|track|drift|rally)|barusan\s*(run|drag|jalan|gas)|habis\s*(run|drag)/.test(
+      q
+    );
+
+  // If user specifically asks Mechanic Buddy to read live telemetry / watch a run,
+  // but no UDP packets have arrived yet, arm live telemetry monitoring honestly without faking data.
+  if (hasTelemetryIntent && !hasTelemetryData) {
+    return {
+      id: `fb-${Date.now()}`,
+      query,
+      matchedTopics: [en ? 'Live Telemetry Watch' : 'Pantau Telemetry Live'],
+      reply: en
+        ? `I am ready to read your live BeamNG telemetry! No UDP packets have arrived yet, so I have armed run monitoring for you. Drive your ${setup.goal} pass in BeamNG (with OutGauge and rls_telemetry_sender.lua running) and I will automatically read the run and generate your optimization as soon as you finish.`
+        : `Siap Bos, mode pantau telemetry live udah aku aktifkan! Sekarang belum ada paket UDP yang masuk dari BeamNG. Tinggal kamu gas ${setup.goal} di game (pastikan OutGauge & rls_telemetry_sender.lua aktif), nanti begitu run selesai aku otomatis baca datanya dan kasih racikan optimasi.`,
+      changes: [],
+      armTelemetryWatch: true,
+      suggestedTab: 'telemetry',
+      createdAt: Date.now(),
+    };
+  }
+
   const hasOptimizationIntent =
     /optimal|optimiz|rekomendasi|recommend|saran\s*setup|racik|setting(an)?\s*(terbaik|optimal|pas)|target|ngejar|kejar|tembus|break\s+\d|turun(in|kan)?\s*ke/.test(
       q
     ) ||
     targetQuarterMileSec !== undefined ||
-    targetSpeedKmh !== undefined;
+    targetSpeedKmh !== undefined ||
+    (hasTelemetryIntent && hasTelemetryData);
 
-  // 0. FULL MULTI-TAB GOAL & TARGET OPTIMIZER (cross-checks baseline + all 4 modules)
+  // 0. FULL MULTI-TAB GOAL & TARGET OPTIMIZER (cross-checks baseline + live telemetry + all 4 modules)
   if (hasOptimizationIntent) {
     const targetEt = targetQuarterMileSec;
     const isAggressiveDrag =
@@ -350,23 +378,36 @@ export function analyzeUserFeedback(
       (targetEt !== undefined ? targetEt <= 9.2 : true);
 
     matchedTopics.push(
-      targetEt !== undefined
+      hasTelemetryData && hasTelemetryIntent
         ? en
-          ? `Target ${targetEt.toFixed(2)}s 1/4 Mile`
-          : `Target 1/4 Mile ${targetEt.toFixed(2)} detik`
-        : targetSpeedKmh !== undefined
+          ? 'Live Telemetry Run Optimization'
+          : 'Optimasi Dari Telemetry Live'
+        : targetEt !== undefined
           ? en
-            ? `Target ${targetSpeedKmh} km/h`
-            : `Target ${targetSpeedKmh} km/h`
-          : en
-            ? 'Full Setup Optimization'
-            : 'Optimasi Setup Lengkap'
+            ? `Target ${targetEt.toFixed(2)}s 1/4 Mile`
+            : `Target 1/4 Mile ${targetEt.toFixed(2)} detik`
+          : targetSpeedKmh !== undefined
+            ? en
+              ? `Target ${targetSpeedKmh} km/h`
+              : `Target ${targetSpeedKmh} km/h`
+            : en
+              ? 'Full Setup Optimization'
+              : 'Optimasi Setup Lengkap'
     );
 
     const dragBase = context?.dragBaseline;
-    const currentEt = dragBase?.quarterMileSec ?? 0;
-    const currentTrap = dragBase?.trapSpeedKmh ?? 0;
-    const currentSixty = dragBase?.sixtyFtSec ?? 0;
+    const currentEt =
+      (dragBase?.quarterMileSec && dragBase.quarterMileSec > 0
+        ? dragBase.quarterMileSec
+        : telemetrySession?.quarterMileSec ?? 0) || 0;
+    const currentTrap =
+      (dragBase?.trapSpeedKmh && dragBase.trapSpeedKmh > 0
+        ? dragBase.trapSpeedKmh
+        : telemetrySession?.quarterTrapKmh ?? telemetrySession?.maxSpeedKmh ?? 0) || 0;
+    const currentSixty =
+      (dragBase?.sixtyFtSec && dragBase.sixtyFtSec > 0
+        ? dragBase.sixtyFtSec
+        : telemetrySession?.sixtyFtSec ?? 0) || 0;
     const gearTable = buildGearTable(tr);
     const topGearRow = gearTable[gearTable.length - 1];
     const topGearMaxSpeed = topGearRow?.maxSpeedKmh ?? 0;
@@ -620,11 +661,107 @@ export function analyzeUserFeedback(
       }
     }
 
-    suggestedTab = setup.goal === 'drag' ? 'drag_lab' : 'suspension';
+    // Live Telemetry Run Findings (when real UDP / telemetry packets were recorded)
+    if (telemetrySession && telemetrySession.sampleCount > 0) {
+      const ts = telemetrySession;
+      const splitParts: string[] = [];
+      if (ts.zeroToHundredSec !== null) splitParts.push(`0-100 ${ts.zeroToHundredSec.toFixed(2)}s`);
+      if (ts.sixtyFtSec !== null) splitParts.push(`60ft ${ts.sixtyFtSec.toFixed(2)}s`);
+      if (ts.quarterMileSec !== null) {
+        splitParts.push(
+          `1/4 mile ${ts.quarterMileSec.toFixed(2)}s @ ${(ts.quarterTrapKmh ?? ts.maxSpeedKmh).toFixed(0)} km/h`
+        );
+      }
+      crossCheckNotes.unshift(
+        en
+          ? `Live UDP readout (${ts.durationSec.toFixed(1)}s, ${ts.sampleCount} samples): Top ${ts.maxSpeedKmh.toFixed(0)} km/h, peak boost ${ts.maxBoostBar >= 0 ? '+' : ''}${ts.maxBoostBar.toFixed(2)} Bar${splitParts.length > 0 ? `, splits: ${splitParts.join(' / ')}` : ''}.`
+          : `Hasil Telemetry UDP (${ts.durationSec.toFixed(1)} dtk, ${ts.sampleCount} sampel): Top ${ts.maxSpeedKmh.toFixed(0)} km/h, boost puncak ${ts.maxBoostBar >= 0 ? '+' : ''}${ts.maxBoostBar.toFixed(2)} Bar${splitParts.length > 0 ? `, catatan: ${splitParts.join(' / ')}` : ''}.`
+      );
+
+      if (ts.launchSlipPct >= 22) {
+        crossCheckNotes.push(
+          en
+            ? `Telemetry traction: launch slip peaked at ${ts.launchSlipPct}%. Lowered drive tire PSI and tightened launch control / diff lock.`
+            : `Telemetry traksi: ban selip sampai ${ts.launchSlipPct}% pas start. Tekanan ban penggerak diturunkan dan diff lock/boost awal dirapikan.`
+        );
+        if (setup.drivetrain !== 'rwd') {
+          const adjPf = Number(clamp(sus.tirePressureFront - 1.5, 16, 40).toFixed(1));
+          setSus('tirePressureFront', adjPf, en ? 'Front Tire Pressure (Anti-Slip)' : 'PSI Ban Depan (Anti-Selip)', 'PSI', 1);
+        }
+        if (setup.drivetrain !== 'fwd') {
+          const adjPr = Number(clamp(sus.tirePressureRear - 2.0, 15, 40).toFixed(1));
+          setSus('tirePressureRear', adjPr, en ? 'Rear Tire Pressure (Anti-Slip)' : 'PSI Ban Belakang (Anti-Selip)', 'PSI', 1);
+        }
+        if (isBoosted && eng.boostByGear.length > 0 && eng.boostByGear[0] > 0.7) {
+          const baseGear = nextEng.boostByGear ?? eng.boostByGear;
+          const trim0 = Number(clamp(baseGear[0] * 0.88, 0.5, 3.0).toFixed(2));
+          nextEng.boostByGear = baseGear.map((b, i) => (i === 0 ? trim0 : b));
+          nextEng.boostOverride = true;
+        }
+      }
+
+      if (ts.frontBottomOuts > 0 || ts.rearBottomOuts > 0) {
+        crossCheckNotes.push(
+          en
+            ? `Telemetry suspension: detected bottom-outs (F:${ts.frontBottomOuts}, R:${ts.rearBottomOuts}). Added spring and bump support on the affected axle.`
+            : `Telemetry suspensi: terdeteksi mentok bump stop (Depan ${ts.frontBottomOuts}x, Belakang ${ts.rearBottomOuts}x). Spring & bump pada poros tersebut dikokohkan.`
+        );
+        if (ts.frontBottomOuts > 0) {
+          const sfBump = clamp(roundTo(sus.springFront * 1.12, 1000), goalBands.springFront.min, goalBands.springFront.max);
+          const bfBump = clamp(roundTo(sus.bumpFront * 1.15, 100), goalBands.bumpFront.min, goalBands.bumpFront.max);
+          nextSus.springFront = sfBump;
+          nextSus.bumpFront = bfBump;
+        }
+        if (ts.rearBottomOuts > 0) {
+          const srBump = clamp(roundTo(sus.springRear * 1.12, 1000), goalBands.springRear.min, goalBands.springRear.max);
+          const brBump = clamp(roundTo(sus.bumpRear * 1.15, 100), goalBands.bumpRear.min, goalBands.bumpRear.max);
+          nextSus.springRear = srBump;
+          nextSus.bumpRear = brBump;
+        }
+      }
+
+      if (ts.maxRollDeg >= 2.8) {
+        crossCheckNotes.push(
+          en
+            ? `Telemetry roll: body leaned ${ts.maxRollDeg.toFixed(1)} deg in corners (max ${ts.maxLatG.toFixed(2)}G). Added spring and rebound roll support.`
+            : `Telemetry roll: bodi miring hingga ${ts.maxRollDeg.toFixed(1)}° di tikungan (${ts.maxLatG.toFixed(2)}G). Spring & rebound ditambah sedikit biar lebih stabil.`
+        );
+        const sfRoll = clamp(roundTo((nextSus.springFront ?? sus.springFront) * 1.08, 1000), goalBands.springFront.min, goalBands.springFront.max);
+        nextSus.springFront = sfRoll;
+      }
+
+      if (!isEv && !isDiesel && ts.maxWotAfr !== null && ts.maxWotAfr > eng.targetAfr + 0.6) {
+        const saferAfr = Number(clamp(eng.targetAfr - 0.3, 10.6, 12.6).toFixed(2));
+        const saferTiming = Number(clamp(eng.ignitionTimingDeg - 1.5, 8, 28).toFixed(1));
+        nextEng.targetAfr = saferAfr;
+        nextEng.ignitionTimingDeg = saferTiming;
+        crossCheckNotes.push(
+          en
+            ? `Telemetry AFR: full-throttle AFR hit ${ts.maxWotAfr.toFixed(1)} (lean vs ${eng.targetAfr.toFixed(1)} target). Enriched AFR and backed timing slightly for knock safety.`
+            : `Telemetry AFR: saat gas penuh AFR sempat terbaca ${ts.maxWotAfr.toFixed(1)} (lebih kering dari target ${eng.targetAfr.toFixed(1)}). Target AFR ditebalkan dan timing dimundurkan sedikit biar aman dari knocking.`
+        );
+      }
+
+      if (isBoosted && ts.boostCutHits > 0) {
+        const saferCut = Number(clamp(Math.max(ts.maxBoostBar + 0.35, eng.boostCutBar + 0.3), 0.8, 4.4).toFixed(2));
+        nextEng.boostCutBar = saferCut;
+        crossCheckNotes.push(
+          en
+            ? `Telemetry boost: brushed Boost Cut ${ts.boostCutHits}x at +${ts.maxBoostBar.toFixed(2)} Bar. Raised Boost Cut headroom to ${saferCut.toFixed(2)} Bar.`
+            : `Telemetry boost: sempat nyentuh Boost Cut ${ts.boostCutHits}x di +${ts.maxBoostBar.toFixed(2)} Bar. Batas Boost Cut dinaikkan ke ${saferCut.toFixed(2)} Bar.`
+        );
+      }
+    }
+
+    suggestedTab = hasTelemetryData ? 'telemetry' : setup.goal === 'drag' ? 'drag_lab' : 'suspension';
     replyParts.push(
-      en
-        ? `I cross-checked your current ${setup.carName} numbers and put together a full multi-tab tune across Suspension, Alignment & Brakes, Engine/RLS, and Transmission & Diffs. Recommended slider zones are now unlocked on every tab.`
-        : `Aku sudah crosscheck data ${setup.carName} kamu dan meracik setelan lintas 4 tab (Suspensi & Ban, Alignment & Rem, Mesin & RLS, sampai Transmisi & Diff). Rentang rekomendasi per slider di tiap tab sekarang juga aktif buat mobil ini.`
+      hasTelemetryData
+        ? en
+          ? `I read your live ${setup.carName} telemetry run and combined it with your current sliders across Suspension, Alignment & Brakes, Engine/RLS, and Transmission & Diffs. Recommended slider zones are now unlocked.`
+          : `Aku sudah baca rekaman telemetry live ${setup.carName} barusan dan gabungkan dengan setelan kamu di 4 modul (Suspensi & Ban, Alignment & Rem, Mesin & RLS, Transmisi & Diff). Zona rekomendasi di semua slider sekarang sudah aktif.`
+        : en
+          ? `I cross-checked your current ${setup.carName} numbers and put together a full multi-tab tune across Suspension, Alignment & Brakes, Engine/RLS, and Transmission & Diffs. Recommended slider zones are now unlocked on every tab.`
+          : `Aku sudah crosscheck data ${setup.carName} kamu dan meracik setelan lintas 4 tab (Suspensi & Ban, Alignment & Rem, Mesin & RLS, sampai Transmisi & Diff). Rentang rekomendasi per slider di tiap tab sekarang juga aktif buat mobil ini.`
     );
   }
 

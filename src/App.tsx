@@ -25,6 +25,7 @@ import { SuspensionTab } from './components/SuspensionTab';
 import { TelemetryTab } from './components/TelemetryTab';
 import { TransmissionTab } from './components/TransmissionTab';
 import { TroubleshooterTab } from './components/TroubleshooterTab';
+import { useLiveTelemetry } from './hooks/useLiveTelemetry';
 import { useI18n } from './i18n/I18nContext';
 import {
   ASPIRATION_OPTIONS,
@@ -179,6 +180,7 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [autoTuneEnabled, setAutoTuneEnabled] = useState(true);
   const [autoTuneLogs, setAutoTuneLogs] = useState<AutoTuneEvent[]>([]);
+  const [telemetryAnalyzeSeq, setTelemetryAnalyzeSeq] = useState(0);
   const mechanicInputRef = useRef<HTMLInputElement | null>(null);
 
   const defaults = useMemo(() => createDefaultPreset(setup), [setup]);
@@ -190,6 +192,23 @@ export default function App() {
       }),
     [setup, tune, lang, optimization]
   );
+
+  const handleAutoTuneEvent = (event: AutoTuneEvent) => {
+    setTune((prev) => applyTuningPatch(prev, event.patch));
+    setAutoTuneLogs((prev) => [event, ...prev].slice(0, 12));
+    setToast(`Auto-Tune: ${event.title}`);
+    window.setTimeout(() => {
+      setToast((curr) => (curr === `Auto-Tune: ${event.title}` ? null : curr));
+    }, 2800);
+  };
+
+  const telemetry = useLiveTelemetry({
+    setup,
+    tune,
+    lang,
+    autoTuneEnabled,
+    onAutoTuneEvent: handleAutoTuneEvent,
+  });
 
   // Simpan daftar proyek garasi setiap berubah
   useEffect(() => {
@@ -250,6 +269,11 @@ export default function App() {
     if (!el) return;
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     window.setTimeout(() => el.focus(), 120);
+  };
+
+  const triggerMechanicTelemetryAnalysis = () => {
+    setTelemetryAnalyzeSeq((n) => n + 1);
+    focusMechanicChat();
   };
 
   const openProjectInWorkspace = (project: SavedProject) => {
@@ -416,12 +440,6 @@ export default function App() {
     setSetup(nextSetup);
     const goalName = t.goal[nextGoal]?.label ?? nextGoal;
     showToast(t.toasts.goalSwitched(goalName));
-  };
-
-  const handleAutoTuneEvent = (event: AutoTuneEvent) => {
-    setTune((prev) => applyTuningPatch(prev, event.patch));
-    setAutoTuneLogs((prev) => [event, ...prev].slice(0, 12));
-    showToast(`Auto-Tune: ${event.title}`);
   };
 
   const handleUndoAutoTune = (eventId: string) => {
@@ -628,6 +646,17 @@ export default function App() {
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {telemetry.isLiveConnected && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('telemetry')}
+              title={lang === 'en' ? 'Open Live Telemetry' : 'Buka Live Telemetry'}
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-mono rounded border border-emerald-500/50 bg-emerald-500/10 text-emerald-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
+              <span>UDP LIVE</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handleResetAll}
@@ -663,10 +692,10 @@ export default function App() {
       {/* Horizontal Tab Bar + 1-click Build Goal Switcher */}
       <nav
         aria-label={t.menuTuningAria}
-        className="bg-[#141418]/90 backdrop-blur border-b border-zinc-800/90 px-4 md:px-6 overflow-x-auto"
+        className="bg-[#141418]/90 backdrop-blur border-b border-zinc-800/90 px-4 md:px-6"
       >
-        <div className="max-w-[1600px] mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-0.5">
+        <div className="max-w-[1840px] mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-0.5 flex-1 min-w-0 overflow-x-auto">
             {TABS.map(({ id, Icon }) => {
               const active = activeTab === id;
               const displayLabel =
@@ -680,21 +709,21 @@ export default function App() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setActiveTab(id)}
-                  className={`inline-flex items-center gap-2 px-3.5 py-3 text-xs md:text-sm font-medium border-b-2 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 xl:px-3 py-2.5 text-xs md:text-[13px] font-medium border-b-2 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     active
                       ? 'border-orange-500 text-zinc-50 bg-orange-500/[0.08]'
                       : 'border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/35 hover:border-zinc-700'
                   }`}
                 >
-                  <Icon className={`w-4 h-4 ${active ? 'text-orange-400' : 'text-zinc-500'}`} />
+                  <Icon className={`w-3.5 h-3.5 ${active ? 'text-orange-400' : 'text-zinc-500'}`} />
                   {displayLabel}
                 </button>
               );
             })}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 py-1.5">
-            <label htmlFor="quick-goal-select" className="text-[11px] text-zinc-400 whitespace-nowrap hidden md:inline">
+          <div className="flex items-center gap-2 shrink-0 py-1.5 pl-2 border-l border-zinc-800/80">
+            <label htmlFor="quick-goal-select" className="text-[11px] text-zinc-400 whitespace-nowrap hidden xl:inline">
               {t.buildMode}
             </label>
             <select
@@ -846,10 +875,11 @@ export default function App() {
               <TelemetryTab
                 setup={setup}
                 tune={tune}
+                telemetry={telemetry}
                 autoTuneEnabled={autoTuneEnabled}
                 onToggleAutoTune={setAutoTuneEnabled}
-                onAutoTuneEvent={handleAutoTuneEvent}
                 onOpenSettings={openSettingsPage}
+                onAnalyzeTelemetry={triggerMechanicTelemetryAnalysis}
               />
             )}
           </div>
@@ -872,6 +902,8 @@ export default function App() {
               autoTuneEnabled={autoTuneEnabled}
               onUndoAutoTune={handleUndoAutoTune}
               onClearAutoTuneLogs={() => setAutoTuneLogs([])}
+              telemetry={telemetry}
+              telemetryAnalyzeRequestSeq={telemetryAnalyzeSeq}
             />
           </div>
         </div>

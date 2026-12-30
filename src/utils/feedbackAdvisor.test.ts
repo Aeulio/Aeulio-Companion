@@ -120,3 +120,73 @@ test('evaluateMechanicAdvice skips preset guesses before optimization is request
   assert.ok(unoptimized.some((a) => a.id === 'boost-cut-too-close' && a.severity === 'critical'));
 });
 
+test('telemetry trigger arms live watch when idle and optimizes from real telemetry session without em-dashes', () => {
+  const setup = {
+    carName: 'Sunburst UDP',
+    aspiration: 'turbo' as const,
+    drivetrain: 'awd' as const,
+    goal: 'drag' as const,
+    dataSource: 'udp' as const,
+  };
+  const tune = createDefaultPreset(setup);
+
+  const idleRes = analyzeUserFeedback(
+    'aku lagi drag baca telemetry trus kasih aku optimisasi ya',
+    setup,
+    tune,
+    'id'
+  );
+  assert.equal(idleRes.armTelemetryWatch, true);
+  assert.equal(idleRes.reply.includes('—'), false);
+
+  const recordedRes = analyzeUserFeedback(
+    'aku lagi drag baca telemetry trus kasih aku optimisasi ya',
+    setup,
+    tune,
+    'id',
+    {
+      telemetrySession: {
+        sampleCount: 180,
+        durationSec: 9.4,
+        maxSpeedKmh: 236,
+        maxRpm: 7750,
+        maxBoostBar: 1.98,
+        minBoostBar: -0.4,
+        maxEngineTempC: 96,
+        maxOilTempC: 108,
+        minOilPressureBar: 2.1,
+        maxWotAfr: 12.6,
+        minWotAfr: 11.4,
+        boostCutHits: 2,
+        maxRollDeg: 3.1,
+        maxPitchDeg: 2.4,
+        maxLatG: 0.9,
+        maxLongG: 1.1,
+        maxFrontSlipPct: 29,
+        maxRearSlipPct: 33,
+        launchSlipPct: 33,
+        frontBottomOuts: 0,
+        rearBottomOuts: 2,
+        maxShockVelMs: 0.65,
+        runActive: false,
+        runCompleted: true,
+        runElapsedSec: 9.21,
+        runDistanceM: 403,
+        zeroToHundredSec: 2.65,
+        sixtyFtSec: 1.44,
+        eighthMileSec: 5.95,
+        quarterMileSec: 9.21,
+        quarterTrapKmh: 236,
+      },
+    }
+  );
+
+  assert.equal(recordedRes.unlockOptimization?.requested, true);
+  assert.ok(recordedRes.patch?.suspension);
+  assert.ok(recordedRes.patch?.engine?.boostCutBar! > tune.engine.boostCutBar);
+  assert.ok(recordedRes.crossCheckNotes && recordedRes.crossCheckNotes.length >= 3);
+  const fullText = [recordedRes.reply, ...(recordedRes.crossCheckNotes ?? [])].join('\n');
+  assert.equal(fullText.includes('—'), false);
+});
+
+
