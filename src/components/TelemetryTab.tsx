@@ -350,11 +350,11 @@ function MiniSensorChip({
   accentClass?: string;
 }) {
   return (
-    <div className="cockpit-well px-2.5 py-2 min-w-0">
-      <span className="text-[10px] font-mono uppercase tracking-[0.04em] text-zinc-400 block truncate">
+    <div className="cockpit-well px-2 py-1.5 min-w-0 flex items-center justify-between gap-1">
+      <span className="text-[10px] font-medium text-zinc-400 whitespace-nowrap">
         {label}
       </span>
-      <span className={`font-mono tabular-nums text-sm font-bold block truncate ${accentClass}`}>
+      <span className={`font-mono tabular-nums text-[11px] font-bold whitespace-nowrap ${accentClass}`}>
         {value}
       </span>
     </div>
@@ -685,22 +685,22 @@ export function TelemetryTab({
 
         {/* Col 2: Engine Vitals, AFR, Boost & Compact Diagnostics */}
         <section className="cockpit-card p-3.5 xl:col-span-4 flex flex-col justify-between gap-2.5">
-          <div className="grid grid-cols-4 gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
             <MiniSensorChip
-              label="CLT"
+              label={en ? 'Coolant' : 'Air Rad'}
               value={`${packet.engineTempC.toFixed(0)}°C`}
               accentClass={packet.engineTempC > 103 ? 'text-red-400' : 'text-sky-300'}
             />
             <MiniSensorChip
-              label={en ? 'Oil °C' : 'Oli °C'}
+              label={en ? 'Oil Temp' : 'Suhu Oli'}
               value={`${packet.oilTempC.toFixed(0)}°C`}
               accentClass={packet.oilTempC > 125 ? 'text-orange-400' : 'text-sky-300'}
             />
             <MiniSensorChip
-              label={en ? 'Oil P' : 'Oli Bar'}
+              label={en ? 'Oil Press' : 'Tek. Oli'}
               value={
                 packet.oilPressureBar !== null && packet.oilPressureBar !== undefined
-                  ? packet.oilPressureBar.toFixed(1)
+                  ? `${packet.oilPressureBar.toFixed(1)} bar`
                   : '--'
               }
             />
@@ -764,9 +764,9 @@ export function TelemetryTab({
             </div>
           </div>
 
-          <div className="grid grid-cols-4 gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
             <MiniSensorChip
-              label="Timing"
+              label={en ? 'Timing' : 'Timing'}
               value={
                 packet.ignitionTimingDeg !== null && packet.ignitionTimingDeg !== undefined
                   ? `${packet.ignitionTimingDeg.toFixed(1)}°`
@@ -774,16 +774,16 @@ export function TelemetryTab({
               }
             />
             <MiniSensorChip
-              label={en ? 'Flow' : 'BBM L/h'}
+              label={en ? 'Fuel Flow' : 'Aliran BBM'}
               value={
                 packet.fuelFlowLph !== null && packet.fuelFlowLph !== undefined
-                  ? `${packet.fuelFlowLph.toFixed(1)}`
+                  ? `${packet.fuelFlowLph.toFixed(1)} L/h`
                   : '--'
               }
               accentClass="text-emerald-400"
             />
             <MiniSensorChip
-              label="IAT"
+              label={en ? 'Intake IAT' : 'Suhu IAT'}
               value={
                 packet.intakeTempC !== null && packet.intakeTempC !== undefined
                   ? `${packet.intakeTempC.toFixed(0)}°C`
@@ -792,7 +792,7 @@ export function TelemetryTab({
               accentClass="text-sky-300"
             />
             <MiniSensorChip
-              label="EGT"
+              label={en ? 'Exhaust EGT' : 'Suhu EGT'}
               value={
                 packet.exhaustTempC !== null && packet.exhaustTempC !== undefined
                   ? `${packet.exhaustTempC.toFixed(0)}°C`
@@ -818,31 +818,31 @@ export function TelemetryTab({
 
         {/* Col 3: G-Force + Body Angle + Compact Drivetrain Status */}
         <section className="cockpit-card p-3.5 xl:col-span-4 flex flex-col justify-between gap-2.5">
-          <div className="cockpit-well p-2.5 flex items-center gap-3">
+          <div className="cockpit-well p-2.5 flex items-center gap-2">
             <GForceCircleSvg gLat={packet.gLat ?? 0} gLong={packet.gLong ?? 0} lang={lang} />
-            <div className="flex-1 min-w-0 space-y-1.5 text-[11px] font-mono tabular-nums">
-              <div className="flex justify-between gap-1">
+            <div className="flex-1 min-w-0 space-y-1.5 text-[10.5px] font-mono tabular-nums">
+              <div className="flex justify-between gap-1 whitespace-nowrap">
                 <span className="text-zinc-400">Lat G</span>
                 <span className="text-zinc-100 font-semibold">
                   {(packet.gLat ?? 0) >= 0 ? '+' : ''}
                   {(packet.gLat ?? 0).toFixed(2)} G
                 </span>
               </div>
-              <div className="flex justify-between gap-1">
+              <div className="flex justify-between gap-1 whitespace-nowrap">
                 <span className="text-zinc-400">Long G</span>
                 <span className="text-zinc-100 font-semibold">
                   {(packet.gLong ?? 0) >= 0 ? '+' : ''}
                   {(packet.gLong ?? 0).toFixed(2)} G
                 </span>
               </div>
-              <div className="flex justify-between gap-1">
+              <div className="flex justify-between gap-1 whitespace-nowrap">
                 <span className="text-zinc-400">Roll</span>
                 <span className={`font-semibold ${Math.abs(packet.rollDeg ?? 0) >= 3.0 ? 'text-amber-400' : 'text-emerald-400'}`}>
                   {(packet.rollDeg ?? 0) >= 0 ? '+' : ''}
                   {(packet.rollDeg ?? 0).toFixed(1)}°
                 </span>
               </div>
-              <div className="flex justify-between gap-1">
+              <div className="flex justify-between gap-1 whitespace-nowrap">
                 <span className="text-zinc-400">Pitch</span>
                 <span className="text-zinc-200 font-semibold">
                   {(packet.pitchDeg ?? 0) >= 0 ? '+' : ''}
