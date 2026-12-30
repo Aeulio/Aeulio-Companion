@@ -1208,8 +1208,8 @@ export function TelemetryTab({
           <span className="text-zinc-400">
             {inDesktopApp
               ? en
-                ? 'Built-in UDP Bridge (ports 4444 & 4446) is active without Python. Lua extension syncs automatically.'
-                : 'Bridge UDP bawaan (port 4444 & 4446) aktif tanpa Python. Ekstensi Lua tersinkron otomatis.'
+                ? 'Built-in UDP Bridge (ports 4444 & 4446) runs without Python. Moved BeamNG to another drive like F:\\? Pick your Lua folder in Settings.'
+                : 'Bridge UDP bawaan (port 4444 & 4446) aktif tanpa Python. Folder BeamNG pindah ke drive lain (misal F:\\)? Pilih foldernya di Setelan.'
               : en
                 ? 'Need the BeamNG Lua extension or bridge script?'
                 : 'Butuh setup ekstensi Lua BeamNG atau script bridge?'}

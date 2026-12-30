@@ -23,6 +23,7 @@ import {
   sampleDragRunAtTime,
 } from '../utils/dragBenchmark';
 import { useI18n } from '../i18n/I18nContext';
+import { NumericDraftInput } from './NumericDraftInput';
 
 interface DragCompareTabProps {
   setup: VehicleSetup;
@@ -133,12 +134,25 @@ export function DragCompareTab({
       ? selectedRun.label
       : (en ? 'Current Setup Estimate' : 'Prediksi Setup Saat Ini');
 
-  const deltaEt = Number((afterMetrics.quarterMileSec - dragLab.baseline.quarterMileSec).toFixed(3));
-  const deltaSixty = Number((afterMetrics.sixtyFtSec - dragLab.baseline.sixtyFtSec).toFixed(3));
-  const deltaZeroHundred = Number(
-    (afterMetrics.zeroToHundredSec - dragLab.baseline.zeroToHundredSec).toFixed(2)
-  );
-  const deltaTrap = Number((afterMetrics.trapSpeedKmh - dragLab.baseline.trapSpeedKmh).toFixed(1));
+  const hasEtCompare = dragLab.baseline.quarterMileSec > 0 && afterMetrics.quarterMileSec > 0;
+  const hasTrapCompare = dragLab.baseline.trapSpeedKmh > 0 && afterMetrics.trapSpeedKmh > 0;
+  const hasSixtyCompare = dragLab.baseline.sixtyFtSec > 0 && afterMetrics.sixtyFtSec > 0;
+  const baseEighthEt = dragLab.baseline.eighthMileSec ?? 0;
+  const afterEighthEt = afterMetrics.eighthMileSec ?? 0;
+  const hasEighthCompare = baseEighthEt > 0 && afterEighthEt > 0;
+
+  const deltaEt = hasEtCompare
+    ? Number((afterMetrics.quarterMileSec - dragLab.baseline.quarterMileSec).toFixed(3))
+    : 0;
+  const deltaSixty = hasSixtyCompare
+    ? Number((afterMetrics.sixtyFtSec - dragLab.baseline.sixtyFtSec).toFixed(3))
+    : 0;
+  const deltaEighthEt = hasEighthCompare
+    ? Number((afterEighthEt - baseEighthEt).toFixed(3))
+    : 0;
+  const deltaTrap = hasTrapCompare
+    ? Number((afterMetrics.trapSpeedKmh - dragLab.baseline.trapSpeedKmh).toFixed(1))
+    : 0;
 
   // Race replay animation state
   const [phase, setPhase] = useState<RacePhase>('idle');
@@ -151,8 +165,12 @@ export function DragCompareTab({
   const [newLabel, setNewLabel] = useState(`Run #${dragLab.runs.length + 1}`);
   const [newEt, setNewEt] = useState(estimate.metrics.quarterMileSec);
   const [newTrap, setNewTrap] = useState(estimate.metrics.trapSpeedKmh);
-  const [newZeroHundred, setNewZeroHundred] = useState(estimate.metrics.zeroToHundredSec);
+  const [newEighthEt, setNewEighthEt] = useState(estimate.metrics.eighthMileSec ?? 0);
+  const [newEighthTrap, setNewEighthTrap] = useState(estimate.metrics.eighthSpeedKmh ?? 0);
   const [newSixty, setNewSixty] = useState(estimate.metrics.sixtyFtSec);
+  const [newThreeThirty, setNewThreeThirty] = useState(estimate.metrics.threeThirtyFtSec ?? 0);
+  const [newThousand, setNewThousand] = useState(estimate.metrics.thousandFtSec ?? 0);
+  const [newRt, setNewRt] = useState(estimate.metrics.reactionTimeSec ?? 0);
   const [newNotes, setNewNotes] = useState('');
 
   useEffect(() => {
@@ -171,8 +189,10 @@ export function DragCompareTab({
   useEffect(() => stopReplay, []);
 
   const maxRaceTime = Math.max(dragLab.baseline.quarterMileSec, afterMetrics.quarterMileSec);
+  const canLaunchReplay = maxRaceTime > 0;
 
   const startRace = () => {
+    if (!canLaunchReplay) return;
     stopReplay();
     setElapsedSec(0);
     setPhase('staging');
@@ -216,8 +236,8 @@ export function DragCompareTab({
   const beforeTrackPct = (beforeSample.distanceM / QUARTER_MILE_M) * 100;
   const afterTrackPct = (afterSample.distanceM / QUARTER_MILE_M) * 100;
 
-  const afterWon = afterMetrics.quarterMileSec < dragLab.baseline.quarterMileSec;
-  const tied = Math.abs(deltaEt) < 0.005;
+  const afterWon = hasEtCompare && afterMetrics.quarterMileSec < dragLab.baseline.quarterMileSec;
+  const tied = !hasEtCompare || Math.abs(deltaEt) < 0.005;
 
   // Acceleration curve SVG points
   const beforeCurve = useMemo(
@@ -239,7 +259,7 @@ export function DragCompareTab({
   const plotH = chartH - padT - padB;
   const chartMaxT = Math.max(8, Math.ceil(maxRaceTime + 0.5));
   const chartMaxSpd = Math.max(
-    180,
+    100,
     Math.ceil(Math.max(dragLab.baseline.trapSpeedKmh, afterMetrics.trapSpeedKmh) / 20) * 20
   );
   const cx = (t: number) => padL + (Math.min(t, chartMaxT) / chartMaxT) * plotW;
@@ -252,10 +272,15 @@ export function DragCompareTab({
     const record: DragRunRecord = {
       id: `run-${Date.now()}`,
       label: newLabel.trim() || `Run #${dragLab.runs.length + 1}`,
-      quarterMileSec: Math.max(3, Number(newEt) || 10),
-      trapSpeedKmh: Math.max(60, Number(newTrap) || 200),
-      zeroToHundredSec: Math.max(0.5, Number(newZeroHundred) || 3),
-      sixtyFtSec: Math.max(0.7, Number(newSixty) || 1.7),
+      quarterMileSec: Math.max(0, Number(newEt) || 0),
+      trapSpeedKmh: Math.max(0, Number(newTrap) || 0),
+      sixtyFtSec: Math.max(0, Number(newSixty) || 0),
+      eighthMileSec: Math.max(0, Number(newEighthEt) || 0),
+      eighthSpeedKmh: Math.max(0, Number(newEighthTrap) || 0),
+      threeThirtyFtSec: Math.max(0, Number(newThreeThirty) || 0),
+      thousandFtSec: Math.max(0, Number(newThousand) || 0),
+      reactionTimeSec: Math.max(0, Number(newRt) || 0),
+      zeroToHundredSec: 0,
       notes: newNotes.trim(),
       createdAt: Date.now(),
     };
@@ -358,8 +383,9 @@ export function DragCompareTab({
             </button>
             <button
               type="button"
+              disabled={!canLaunchReplay}
               onClick={startRace}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded bg-orange-500 text-[#101013] hover:bg-orange-400 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded bg-orange-500 text-[#101013] hover:bg-orange-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
             >
               <Play className="w-3.5 h-3.5" />
               {en ? 'Launch Before vs After' : 'Start Balap Before vs After'}
@@ -481,36 +507,45 @@ export function DragCompareTab({
             title: '1/4 Mile (402m)',
             before: `${dragLab.baseline.quarterMileSec.toFixed(3)} s`,
             after: `${afterMetrics.quarterMileSec.toFixed(3)} s`,
-            delta: formatDeltaSec(deltaEt, 3),
-            better: deltaEt < 0,
-            pctAfter: Math.min(100, (dragLab.baseline.quarterMileSec / Math.max(1, afterMetrics.quarterMileSec)) * 85),
+            delta: hasEtCompare ? formatDeltaSec(deltaEt, 3) : '—',
+            better: hasEtCompare ? deltaEt < 0 : true,
+            pctAfter: hasEtCompare
+              ? Math.min(100, (dragLab.baseline.quarterMileSec / Math.max(0.5, afterMetrics.quarterMileSec)) * 85)
+              : 0,
           },
           {
-            title: '60ft Launch',
-            before: `${dragLab.baseline.sixtyFtSec.toFixed(3)} s`,
-            after: `${afterMetrics.sixtyFtSec.toFixed(3)} s`,
-            delta: formatDeltaSec(deltaSixty, 3),
-            better: deltaSixty < 0,
-            pctAfter: Math.min(100, (dragLab.baseline.sixtyFtSec / Math.max(0.5, afterMetrics.sixtyFtSec)) * 85),
-          },
-          {
-            title: '0–100 km/h',
-            before: `${dragLab.baseline.zeroToHundredSec.toFixed(2)} s`,
-            after: `${afterMetrics.zeroToHundredSec.toFixed(2)} s`,
-            delta: formatDeltaSec(deltaZeroHundred, 2),
-            better: deltaZeroHundred < 0,
-            pctAfter: Math.min(100, (dragLab.baseline.zeroToHundredSec / Math.max(0.5, afterMetrics.zeroToHundredSec)) * 85),
-          },
-          {
-            title: 'Trap Speed',
+            title: '1/4 KM/H (Trap)',
             before: `${dragLab.baseline.trapSpeedKmh.toFixed(1)} km/h`,
             after: `${afterMetrics.trapSpeedKmh.toFixed(1)} km/h`,
-            delta: formatDeltaSpd(deltaTrap),
-            better: deltaTrap > 0,
-            pctAfter: Math.min(100, (afterMetrics.trapSpeedKmh / Math.max(80, dragLab.baseline.trapSpeedKmh)) * 85),
+            delta: hasTrapCompare ? formatDeltaSpd(deltaTrap) : '—',
+            better: hasTrapCompare ? deltaTrap > 0 : true,
+            pctAfter: hasTrapCompare
+              ? Math.min(100, (afterMetrics.trapSpeedKmh / Math.max(10, dragLab.baseline.trapSpeedKmh)) * 85)
+              : 0,
+          },
+          {
+            title: '1/8 Mile (201m)',
+            before: `${baseEighthEt.toFixed(3)} s`,
+            after: `${afterEighthEt.toFixed(3)} s`,
+            delta: hasEighthCompare ? formatDeltaSec(deltaEighthEt, 3) : '—',
+            better: hasEighthCompare ? deltaEighthEt < 0 : true,
+            pctAfter: hasEighthCompare
+              ? Math.min(100, (baseEighthEt / Math.max(0.2, afterEighthEt)) * 85)
+              : 0,
+          },
+          {
+            title: '60 ft Launch',
+            before: `${dragLab.baseline.sixtyFtSec.toFixed(3)} s`,
+            after: `${afterMetrics.sixtyFtSec.toFixed(3)} s`,
+            delta: hasSixtyCompare ? formatDeltaSec(deltaSixty, 3) : '—',
+            better: hasSixtyCompare ? deltaSixty < 0 : true,
+            pctAfter: hasSixtyCompare
+              ? Math.min(100, (dragLab.baseline.sixtyFtSec / Math.max(0.2, afterMetrics.sixtyFtSec)) * 85)
+              : 0,
           },
         ].map((card) => {
           const isPositiveDelta = card.delta.startsWith('+');
+          const hasDelta = card.delta !== '—';
           return (
             <div
               key={card.title}
@@ -529,14 +564,14 @@ export function DragCompareTab({
                   </span>
                   <span
                     className={`inline-flex items-center gap-0.5 text-[11px] font-semibold whitespace-nowrap ${
-                      card.better ? 'text-emerald-400' : 'text-amber-400'
+                      !hasDelta ? 'text-zinc-500' : card.better ? 'text-emerald-400' : 'text-amber-400'
                     }`}
                   >
-                    {isPositiveDelta ? (
+                    {hasDelta && (isPositiveDelta ? (
                       <TrendingUp className="w-3.5 h-3.5 shrink-0" />
                     ) : (
                       <TrendingDown className="w-3.5 h-3.5 shrink-0" />
-                    )}
+                    ))}
                     {card.delta}
                   </span>
                 </div>
@@ -544,9 +579,9 @@ export function DragCompareTab({
               <div className="h-1.5 bg-[#0a0a0d] border border-zinc-800/80 rounded overflow-hidden">
                 <div
                   className={`h-full origin-left transition-transform duration-300 ${
-                    card.better ? 'bg-emerald-500' : 'bg-amber-500'
+                    !hasDelta ? 'bg-zinc-700' : card.better ? 'bg-emerald-500' : 'bg-amber-500'
                   }`}
-                  style={{ transform: `scaleX(${Math.max(0.08, card.pctAfter / 100)})` }}
+                  style={{ transform: `scaleX(${hasDelta ? Math.max(0.04, card.pctAfter / 100) : 0})` }}
                 />
               </div>
             </div>
@@ -645,102 +680,183 @@ export function DragCompareTab({
       <div className="grid xl:grid-cols-2 gap-6">
         {/* Baseline Before */}
         <section className="cockpit-card p-5 space-y-4">
-          <h3 className="font-display font-semibold text-base text-zinc-50 pb-2 border-b border-zinc-800">
-            {en ? 'Baseline Data (BEFORE)' : 'Data Awal (BEFORE / Baseline Best Time)'}
-          </h3>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-800">
+            <h3 className="font-display font-semibold text-base text-zinc-50">
+              {en ? 'Baseline Timeslip (BEFORE)' : 'Timeslip Awal (BEFORE)'}
+            </h3>
+            <button
+              type="button"
+              onClick={() =>
+                onChangeDragLab({
+                  ...dragLab,
+                  baseline: {
+                    ...dragLab.baseline,
+                    quarterMileSec: 0,
+                    trapSpeedKmh: 0,
+                    sixtyFtSec: 0,
+                    eighthMileSec: 0,
+                    eighthSpeedKmh: 0,
+                    threeThirtyFtSec: 0,
+                    thousandFtSec: 0,
+                    reactionTimeSec: 0,
+                    zeroToHundredSec: 0,
+                  },
+                })
+              }
+              className="text-[11px] font-medium px-2.5 py-1 rounded border border-zinc-700 text-zinc-300 hover:border-orange-500 hover:text-orange-300 cursor-pointer"
+            >
+              {en ? 'Set all to 0' : 'Isi 0 semua'}
+            </button>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
               <label htmlFor="base-et" className="block text-xs text-zinc-300 mb-1">
-                {en ? '1/4 Mile ET (sec)' : '1/4 Mile ET (detik)'}
+                1/4 Mile (s)
               </label>
-              <input
+              <NumericDraftInput
                 id="base-et"
-                type="number"
-                step={0.01}
-                min={3}
-                max={30}
+                min={0}
+                max={60}
                 value={dragLab.baseline.quarterMileSec}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  if (Number.isFinite(v) && v > 0) {
-                    onChangeDragLab({
-                      ...dragLab,
-                      baseline: { ...dragLab.baseline, quarterMileSec: v },
-                    });
-                  }
-                }}
+                onChangeValue={(v) =>
+                  onChangeDragLab({
+                    ...dragLab,
+                    baseline: { ...dragLab.baseline, quarterMileSec: v },
+                  })
+                }
                 className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-sm text-zinc-100 focus:border-orange-500 outline-none"
               />
             </div>
 
             <div>
               <label htmlFor="base-trap" className="block text-xs text-zinc-300 mb-1">
-                Trap Speed (km/h)
+                1/4 KM/H
               </label>
-              <input
+              <NumericDraftInput
                 id="base-trap"
-                type="number"
-                step={1}
-                min={60}
-                max={550}
+                min={0}
+                max={700}
                 value={dragLab.baseline.trapSpeedKmh}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  if (Number.isFinite(v) && v > 0) {
-                    onChangeDragLab({
-                      ...dragLab,
-                      baseline: { ...dragLab.baseline, trapSpeedKmh: v },
-                    });
-                  }
-                }}
+                onChangeValue={(v) =>
+                  onChangeDragLab({
+                    ...dragLab,
+                    baseline: { ...dragLab.baseline, trapSpeedKmh: v },
+                  })
+                }
+                className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-sm text-zinc-100 focus:border-orange-500 outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="base-8th" className="block text-xs text-zinc-300 mb-1">
+                1/8 Mile (s)
+              </label>
+              <NumericDraftInput
+                id="base-8th"
+                min={0}
+                max={40}
+                value={dragLab.baseline.eighthMileSec ?? 0}
+                onChangeValue={(v) =>
+                  onChangeDragLab({
+                    ...dragLab,
+                    baseline: { ...dragLab.baseline, eighthMileSec: v },
+                  })
+                }
+                className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-sm text-zinc-100 focus:border-orange-500 outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="base-8th-spd" className="block text-xs text-zinc-300 mb-1">
+                1/8 KM/H
+              </label>
+              <NumericDraftInput
+                id="base-8th-spd"
+                min={0}
+                max={600}
+                value={dragLab.baseline.eighthSpeedKmh ?? 0}
+                onChangeValue={(v) =>
+                  onChangeDragLab({
+                    ...dragLab,
+                    baseline: { ...dragLab.baseline, eighthSpeedKmh: v },
+                  })
+                }
                 className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-sm text-zinc-100 focus:border-orange-500 outline-none"
               />
             </div>
 
             <div>
               <label htmlFor="base-60ft" className="block text-xs text-zinc-300 mb-1">
-                {en ? '60ft Launch (sec)' : '60ft Launch (detik)'}
+                60 ft (s)
               </label>
-              <input
+              <NumericDraftInput
                 id="base-60ft"
-                type="number"
-                step={0.01}
-                min={0.7}
-                max={5}
+                min={0}
+                max={15}
                 value={dragLab.baseline.sixtyFtSec}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  if (Number.isFinite(v) && v > 0) {
-                    onChangeDragLab({
-                      ...dragLab,
-                      baseline: { ...dragLab.baseline, sixtyFtSec: v },
-                    });
-                  }
-                }}
+                onChangeValue={(v) =>
+                  onChangeDragLab({
+                    ...dragLab,
+                    baseline: { ...dragLab.baseline, sixtyFtSec: v },
+                  })
+                }
                 className="w-full h-9 px-3 rounded bg-[#0c0c0f] border border-zinc-700 font-mono tabular-nums text-sm text-zinc-100 focus:border-orange-500 outline-none"
               />
             </div>
 
             <div>
-              <label htmlFor="base-0100" className="block text-xs text-zinc-300 mb-1">
-                {en ? '0–100 km/h (sec)' : '0–100 km/h (detik)'}
+              <label htmlFor="base-330ft" className="block text-xs text-zinc-300 mb-1">
+                330 ft (s)
               </label>
-              <input
-                id="base-0100"
-                type="number"
-                step={0.01}
-                min={0.5}
-                max={18}
-                value={dragLab.baseline.zeroToHundredSec}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  if (Number.isFinite(v) && v > 0) {
-                    onChangeDragLab({
-                      ...dragLab,
-                      baseline: { ...dragLab.baseline, zeroToHundredSec: v },
-                    });
-                  }
-                }}
+              <NumericDraftInput
+                id="base-330ft"
+                min={0}
+                max={25}
+                value={dragLab.baseline.threeThirtyFtSec ?? 0}
+                onChangeValue={(v) =>
+                  onChangeDragLab({
+                    ...dragLab,
+                    baseline: { ...dragLab.baseline, threeThirtyFtSec: v },
+                  })
+                }
+                className="w-full h-9 px-3 rounded bg-[#0c0c0f] border border-zinc-700 font-mono tabular-nums text-sm text-zinc-100 focus:border-orange-500 outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="base-1000ft" className="block text-xs text-zinc-300 mb-1">
+                1000 ft (s)
+              </label>
+              <NumericDraftInput
+                id="base-1000ft"
+                min={0}
+                max={45}
+                value={dragLab.baseline.thousandFtSec ?? 0}
+                onChangeValue={(v) =>
+                  onChangeDragLab({
+                    ...dragLab,
+                    baseline: { ...dragLab.baseline, thousandFtSec: v },
+                  })
+                }
+                className="w-full h-9 px-3 rounded bg-[#0c0c0f] border border-zinc-700 font-mono tabular-nums text-sm text-zinc-100 focus:border-orange-500 outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="base-rt" className="block text-xs text-zinc-300 mb-1">
+                R/T (s)
+              </label>
+              <NumericDraftInput
+                id="base-rt"
+                min={0}
+                max={10}
+                value={dragLab.baseline.reactionTimeSec ?? 0}
+                onChangeValue={(v) =>
+                  onChangeDragLab({
+                    ...dragLab,
+                    baseline: { ...dragLab.baseline, reactionTimeSec: v },
+                  })
+                }
                 className="w-full h-9 px-3 rounded bg-[#0c0c0f] border border-zinc-700 font-mono tabular-nums text-sm text-zinc-100 focus:border-orange-500 outline-none"
               />
             </div>
@@ -772,11 +888,11 @@ export function DragCompareTab({
           className="cockpit-card p-5 space-y-4"
         >
           <h3 className="font-display font-semibold text-base text-zinc-50 pb-2 border-b border-zinc-800">
-            {en ? 'Log Actual Run (AFTER Setup)' : 'Catat Hasil Real (AFTER Setup)'}
+            {en ? 'Log Actual Timeslip (AFTER Setup)' : 'Catat Timeslip Real (AFTER Setup)'}
           </h3>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="col-span-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="col-span-2 sm:col-span-4">
               <label htmlFor="new-run-label" className="block text-xs text-zinc-300 mb-1">
                 {en ? 'Run Name' : 'Nama Percobaan'}
               </label>
@@ -790,61 +906,105 @@ export function DragCompareTab({
             </div>
             <div>
               <label htmlFor="new-et" className="block text-xs text-zinc-300 mb-1">
-                1/4 Mile ET (s)
+                1/4 Mile (s)
               </label>
-              <input
+              <NumericDraftInput
                 id="new-et"
-                type="number"
-                step={0.01}
-                min={3}
-                max={30}
+                min={0}
+                max={60}
                 value={newEt}
-                onChange={(e) => setNewEt(Number(e.target.value))}
+                onChangeValue={setNewEt}
                 className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-sm text-zinc-100 focus:border-orange-500 outline-none"
               />
             </div>
             <div>
               <label htmlFor="new-trap" className="block text-xs text-zinc-300 mb-1">
-                Trap Speed (km/h)
+                1/4 KM/H
               </label>
-              <input
+              <NumericDraftInput
                 id="new-trap"
-                type="number"
-                step={0.5}
-                min={60}
-                max={550}
+                min={0}
+                max={700}
                 value={newTrap}
-                onChange={(e) => setNewTrap(Number(e.target.value))}
+                onChangeValue={setNewTrap}
+                className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-sm text-zinc-100 focus:border-orange-500 outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="new-8th" className="block text-xs text-zinc-300 mb-1">
+                1/8 Mile (s)
+              </label>
+              <NumericDraftInput
+                id="new-8th"
+                min={0}
+                max={40}
+                value={newEighthEt}
+                onChangeValue={setNewEighthEt}
+                className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-sm text-zinc-100 focus:border-orange-500 outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="new-8th-spd" className="block text-xs text-zinc-300 mb-1">
+                1/8 KM/H
+              </label>
+              <NumericDraftInput
+                id="new-8th-spd"
+                min={0}
+                max={600}
+                value={newEighthTrap}
+                onChangeValue={setNewEighthTrap}
                 className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-sm text-zinc-100 focus:border-orange-500 outline-none"
               />
             </div>
             <div>
               <label htmlFor="new-60ft" className="block text-xs text-zinc-300 mb-1">
-                60ft Launch (s)
+                60 ft (s)
               </label>
-              <input
+              <NumericDraftInput
                 id="new-60ft"
-                type="number"
-                step={0.01}
-                min={0.7}
-                max={5}
+                min={0}
+                max={15}
                 value={newSixty}
-                onChange={(e) => setNewSixty(Number(e.target.value))}
+                onChangeValue={setNewSixty}
                 className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-sm text-zinc-100 focus:border-orange-500 outline-none"
               />
             </div>
             <div>
-              <label htmlFor="new-0100" className="block text-xs text-zinc-300 mb-1">
-                0–100 km/h (s)
+              <label htmlFor="new-330ft" className="block text-xs text-zinc-300 mb-1">
+                330 ft (s)
               </label>
-              <input
-                id="new-0100"
-                type="number"
-                step={0.01}
-                min={0.5}
-                max={18}
-                value={newZeroHundred}
-                onChange={(e) => setNewZeroHundred(Number(e.target.value))}
+              <NumericDraftInput
+                id="new-330ft"
+                min={0}
+                max={25}
+                value={newThreeThirty}
+                onChangeValue={setNewThreeThirty}
+                className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-sm text-zinc-100 focus:border-orange-500 outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="new-1000ft" className="block text-xs text-zinc-300 mb-1">
+                1000 ft (s)
+              </label>
+              <NumericDraftInput
+                id="new-1000ft"
+                min={0}
+                max={45}
+                value={newThousand}
+                onChangeValue={setNewThousand}
+                className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-sm text-zinc-100 focus:border-orange-500 outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="new-rt" className="block text-xs text-zinc-300 mb-1">
+                R/T (s)
+              </label>
+              <NumericDraftInput
+                id="new-rt"
+                min={0}
+                max={10}
+                value={newRt}
+                onChangeValue={setNewRt}
                 className="w-full h-9 px-3 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-sm text-zinc-100 focus:border-orange-500 outline-none"
               />
             </div>
@@ -888,13 +1048,15 @@ export function DragCompareTab({
                   <th className="py-2.5 px-4 text-left font-medium">{en ? 'Run' : 'Percobaan'}</th>
                   <th className="py-2.5 px-4 text-right font-medium">1/4 Mile</th>
                   <th className="py-2.5 px-4 text-right font-medium">Delta ET</th>
-                  <th className="py-2.5 px-4 text-right font-medium">60ft</th>
-                  <th className="py-2.5 px-4 text-right font-medium">Trap</th>
+                  <th className="py-2.5 px-4 text-right font-medium">1/8 Mile</th>
+                  <th className="py-2.5 px-4 text-right font-medium">60 ft</th>
+                  <th className="py-2.5 px-4 text-right font-medium">1/4 KM/H</th>
                   <th className="py-2.5 px-4 text-right font-medium">{en ? 'Action' : 'Aksi'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/70 font-mono tabular-nums">
                 {dragLab.runs.map((r) => {
+                  const hasBaseline = dragLab.baseline.quarterMileSec > 0 && r.quarterMileSec > 0;
                   const d = r.quarterMileSec - dragLab.baseline.quarterMileSec;
                   const active = activeCompareMode === 'manual_run' && selectedRun?.id === r.id;
                   return (
@@ -906,8 +1068,11 @@ export function DragCompareTab({
                       <td className="py-2.5 px-4 text-right text-zinc-100 font-semibold">
                         {r.quarterMileSec.toFixed(3)} s
                       </td>
-                      <td className={`py-2.5 px-4 text-right font-semibold ${d < 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
-                        {formatDeltaSec(d, 3)}
+                      <td className={`py-2.5 px-4 text-right font-semibold ${!hasBaseline ? 'text-zinc-500' : d < 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                        {hasBaseline ? formatDeltaSec(d, 3) : '—'}
+                      </td>
+                      <td className="py-2.5 px-4 text-right text-zinc-300">
+                        {(r.eighthMileSec ?? 0) > 0 ? `${(r.eighthMileSec ?? 0).toFixed(3)} s` : '—'}
                       </td>
                       <td className="py-2.5 px-4 text-right text-zinc-300">{r.sixtyFtSec.toFixed(3)} s</td>
                       <td className="py-2.5 px-4 text-right text-zinc-300">{r.trapSpeedKmh.toFixed(1)} km/h</td>

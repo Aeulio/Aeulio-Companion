@@ -15,8 +15,13 @@ export function createDefaultDragLab(): DragLabState {
     baseline: {
       quarterMileSec: 10.65,
       trapSpeedKmh: 214,
-      zeroToHundredSec: 3.18,
       sixtyFtSec: 1.76,
+      eighthMileSec: 6.82,
+      eighthSpeedKmh: 168,
+      threeThirtyFtSec: 4.45,
+      thousandFtSec: 8.89,
+      reactionTimeSec: 0.35,
+      zeroToHundredSec: 0,
       notes: 'Initial baseline before tuning (default)',
     },
     runs: [],
@@ -228,19 +233,62 @@ export function estimateDragAfterMetrics(
     ).toFixed(1)
   );
 
+  const hasEt = baseline.quarterMileSec > 0;
+  const hasTrap = baseline.trapSpeedKmh > 0;
+  const hasSixty = baseline.sixtyFtSec > 0;
+  const hasZeroHundred = baseline.zeroToHundredSec > 0;
+  const baseEighthEt = baseline.eighthMileSec ?? 0;
+  const baseEighthSpd = baseline.eighthSpeedKmh ?? 0;
+  const baseThreeThirty = baseline.threeThirtyFtSec ?? 0;
+  const baseThousand = baseline.thousandFtSec ?? 0;
+  const baseRt = baseline.reactionTimeSec ?? 0;
+
   const metrics: DragTimeMetrics = {
-    quarterMileSec: Number(Math.max(4.5, baseline.quarterMileSec + deltaQuarter).toFixed(3)),
-    trapSpeedKmh: Number(Math.max(90, baseline.trapSpeedKmh + deltaTrap).toFixed(1)),
-    zeroToHundredSec: Number(Math.max(0.9, baseline.zeroToHundredSec + deltaZeroHundred).toFixed(2)),
-    sixtyFtSec: Number(Math.max(0.85, baseline.sixtyFtSec + deltaSixtyFt).toFixed(3)),
+    quarterMileSec: hasEt
+      ? Number(Math.max(0.5, baseline.quarterMileSec + deltaQuarter).toFixed(3))
+      : 0,
+    trapSpeedKmh: hasTrap
+      ? Number(Math.max(0, baseline.trapSpeedKmh + deltaTrap).toFixed(1))
+      : 0,
+    sixtyFtSec: hasSixty
+      ? Number(Math.max(0.1, baseline.sixtyFtSec + deltaSixtyFt).toFixed(3))
+      : 0,
+    eighthMileSec:
+      baseEighthEt > 0
+        ? Number(Math.max(0.1, baseEighthEt + deltaQuarter * 0.64).toFixed(3))
+        : 0,
+    eighthSpeedKmh:
+      baseEighthSpd > 0
+        ? Number(Math.max(0, baseEighthSpd + deltaTrap * 0.8).toFixed(1))
+        : 0,
+    threeThirtyFtSec:
+      baseThreeThirty > 0
+        ? Number(Math.max(0.1, baseThreeThirty + deltaQuarter * 0.41).toFixed(3))
+        : 0,
+    thousandFtSec:
+      baseThousand > 0
+        ? Number(Math.max(0.1, baseThousand + deltaQuarter * 0.84).toFixed(3))
+        : 0,
+    reactionTimeSec: baseRt > 0 ? baseRt : 0,
+    zeroToHundredSec: hasZeroHundred
+      ? Number(Math.max(0.1, baseline.zeroToHundredSec + deltaZeroHundred).toFixed(2))
+      : 0,
   };
 
   return {
     metrics,
-    deltaQuarterSec: Number((metrics.quarterMileSec - baseline.quarterMileSec).toFixed(3)),
-    deltaSixtyFtSec: Number((metrics.sixtyFtSec - baseline.sixtyFtSec).toFixed(3)),
-    deltaZeroHundredSec: Number((metrics.zeroToHundredSec - baseline.zeroToHundredSec).toFixed(2)),
-    deltaTrapKmh: Number((metrics.trapSpeedKmh - baseline.trapSpeedKmh).toFixed(1)),
+    deltaQuarterSec: hasEt
+      ? Number((metrics.quarterMileSec - baseline.quarterMileSec).toFixed(3))
+      : 0,
+    deltaSixtyFtSec: hasSixty
+      ? Number((metrics.sixtyFtSec - baseline.sixtyFtSec).toFixed(3))
+      : 0,
+    deltaZeroHundredSec: hasZeroHundred
+      ? Number((metrics.zeroToHundredSec - baseline.zeroToHundredSec).toFixed(2))
+      : 0,
+    deltaTrapKmh: hasTrap
+      ? Number((metrics.trapSpeedKmh - baseline.trapSpeedKmh).toFixed(1))
+      : 0,
     tractionScore,
     launchScore,
     shiftScore,
@@ -251,29 +299,41 @@ export function estimateDragAfterMetrics(
 /**
  * Model kinematika jarak (0..402.336m) & kecepatan (km/h) pada waktu t (detik)
  * agar animasi balap Before vs After dan grafik akselerasi terasa realistis
- * dan melewati titik 60ft, 0–100 km/h, dan finish 1/4 mile tepat pada waktunya!
+ * dan melewati titik 60ft dan finish 1/4 mile tepat pada waktunya!
  */
 export function sampleDragRunAtTime(
   metrics: DragTimeMetrics,
   tSec: number
 ): { distanceM: number; speedKmh: number; finished: boolean; progress: number } {
-  const et = Math.max(2, metrics.quarterMileSec);
+  if (metrics.quarterMileSec <= 0) {
+    return {
+      distanceM: 0,
+      speedKmh: 0,
+      finished: true,
+      progress: 1,
+    };
+  }
+  const et = Math.max(0.5, metrics.quarterMileSec);
   const clampedT = Math.max(0, Math.min(et, tSec));
   const u = clampedT / et; // 0..1
 
   // Eksponen kurva jarak disesuaikan agar t = sixtyFtSec mendekati 18.288m
-  const sixtyRatio = Math.max(0.08, Math.min(0.32, metrics.sixtyFtSec / et));
-  const targetFrac = SIXTY_FT_M / QUARTER_MILE_M; // ~0.04545
-  const rawExp = Math.log(targetFrac) / Math.log(sixtyRatio);
-  const exp = Math.max(1.45, Math.min(2.15, rawExp));
+  let exp = 1.78;
+  if (metrics.sixtyFtSec > 0) {
+    const sixtyRatio = Math.max(0.08, Math.min(0.32, metrics.sixtyFtSec / et));
+    const targetFrac = SIXTY_FT_M / QUARTER_MILE_M; // ~0.04545
+    const rawExp = Math.log(targetFrac) / Math.log(sixtyRatio);
+    exp = Math.max(1.45, Math.min(2.15, rawExp));
+  }
 
   const distanceM = QUARTER_MILE_M * Math.pow(u, exp);
   // Kurva kecepatan eksponensial menuju trapSpeedKmh
-  const speedKmh = metrics.trapSpeedKmh * (1 - Math.pow(1 - u, 2.35));
+  const trap = Math.max(0, metrics.trapSpeedKmh);
+  const speedKmh = trap * (1 - Math.pow(1 - u, 2.35));
 
   return {
     distanceM,
-    speedKmh: clampedT >= et ? metrics.trapSpeedKmh : speedKmh,
+    speedKmh: clampedT >= et ? trap : speedKmh,
     finished: tSec >= et,
     progress: u,
   };
@@ -287,8 +347,9 @@ export function buildAccelerationCurve(
   samples = 36
 ): { t: number; distanceM: number; speedKmh: number }[] {
   const pts: { t: number; distanceM: number; speedKmh: number }[] = [];
+  const et = Math.max(0, metrics.quarterMileSec);
   for (let i = 0; i <= samples; i++) {
-    const t = (metrics.quarterMileSec * i) / samples;
+    const t = (et * i) / samples;
     const s = sampleDragRunAtTime(metrics, t);
     pts.push({ t: Number(t.toFixed(2)), distanceM: s.distanceM, speedKmh: s.speedKmh });
   }

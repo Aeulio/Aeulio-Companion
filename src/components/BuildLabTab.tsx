@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Flag, Gauge, Mountain, Navigation, Truck } from 'lucide-react';
 import {
   DragLabState,
+  GoalBaselineData,
   MainTabId,
   MechanicAdvice,
   TuningState,
@@ -10,13 +11,16 @@ import {
 import { evaluateGoalBuild, GoalBuildEvaluation } from '../utils/goalBenchmark';
 import { useI18n } from '../i18n/I18nContext';
 import { DragCompareTab } from './DragCompareTab';
+import { NumericDraftInput } from './NumericDraftInput';
 
 interface BuildLabTabProps {
   setup: VehicleSetup;
   tune: TuningState;
   adviceList: MechanicAdvice[];
   dragLab: DragLabState;
+  goalBaseline?: GoalBaselineData;
   onChangeDragLab: (next: DragLabState) => void;
+  onChangeGoalBaseline?: (next: GoalBaselineData) => void;
   onJumpToTab: (tab: MainTabId) => void;
 }
 
@@ -145,7 +149,9 @@ export function BuildLabTab({
   tune,
   adviceList,
   dragLab,
+  goalBaseline,
   onChangeDragLab,
+  onChangeGoalBaseline,
   onJumpToTab,
 }: BuildLabTabProps) {
   const { lang } = useI18n();
@@ -282,6 +288,254 @@ export function BuildLabTab({
           );
         })}
       </section>
+
+      {/* Optional Saved Benchmark Card for Track, Drift, or Rally */}
+      {onChangeGoalBaseline && (evaluation.goal === 'track' || evaluation.goal === 'drift' || evaluation.goal === 'rally') && (
+        <section className="cockpit-card p-5 space-y-3">
+          <div>
+            <h3 className="font-display font-semibold text-sm text-zinc-50">
+              {evaluation.goal === 'track'
+                ? en
+                  ? 'Baseline Track Benchmark (Optional)'
+                  : 'Patokan Track Awal (Opsional)'
+                : evaluation.goal === 'drift'
+                  ? en
+                    ? 'Baseline Drift Benchmark (Optional)'
+                    : 'Patokan Drift Awal (Opsional)'
+                  : en
+                    ? 'Baseline Rally Stage Benchmark (Optional)'
+                    : 'Patokan Stage Rally Awal (Opsional)'}
+            </h3>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              {en
+                ? 'Reference figures from your runs in BeamNG. Leave at 0 if unused.'
+                : 'Angka patokan dari tes kamu di BeamNG. Biarkan 0 kalau belum ada.'}
+            </p>
+          </div>
+
+          {evaluation.goal === 'track' && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label htmlFor="lab-track-lap" className="block text-[11px] text-zinc-300 mb-1">
+                  {en ? 'Best Lap (s)' : 'Best Lap (detik)'}
+                </label>
+                <NumericDraftInput
+                  id="lab-track-lap"
+                  min={0}
+                  max={900}
+                  value={goalBaseline?.track?.bestLapSec ?? 0}
+                  onChangeValue={(v) =>
+                    onChangeGoalBaseline({
+                      ...goalBaseline,
+                      track: {
+                        bestLapSec: v,
+                        topSpeedKmh: goalBaseline?.track?.topSpeedKmh ?? 0,
+                        peakLateralG: goalBaseline?.track?.peakLateralG ?? 0,
+                        notes: goalBaseline?.track?.notes ?? '',
+                      },
+                    })
+                  }
+                  className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="lab-track-spd" className="block text-[11px] text-zinc-300 mb-1">
+                  {en ? 'Top Straight Speed (km/h)' : 'Top Speed Trek Lurus (km/h)'}
+                </label>
+                <NumericDraftInput
+                  id="lab-track-spd"
+                  min={0}
+                  max={600}
+                  value={goalBaseline?.track?.topSpeedKmh ?? 0}
+                  onChangeValue={(v) =>
+                    onChangeGoalBaseline({
+                      ...goalBaseline,
+                      track: {
+                        bestLapSec: goalBaseline?.track?.bestLapSec ?? 0,
+                        topSpeedKmh: v,
+                        peakLateralG: goalBaseline?.track?.peakLateralG ?? 0,
+                        notes: goalBaseline?.track?.notes ?? '',
+                      },
+                    })
+                  }
+                  className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="lab-track-g" className="block text-[11px] text-zinc-300 mb-1">
+                  {en ? 'Peak Cornering G' : 'Grip Tikungan Maks (G)'}
+                </label>
+                <NumericDraftInput
+                  id="lab-track-g"
+                  min={0}
+                  max={5}
+                  value={goalBaseline?.track?.peakLateralG ?? 0}
+                  onChangeValue={(v) =>
+                    onChangeGoalBaseline({
+                      ...goalBaseline,
+                      track: {
+                        bestLapSec: goalBaseline?.track?.bestLapSec ?? 0,
+                        topSpeedKmh: goalBaseline?.track?.topSpeedKmh ?? 0,
+                        peakLateralG: v,
+                        notes: goalBaseline?.track?.notes ?? '',
+                      },
+                    })
+                  }
+                  className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                />
+              </div>
+            </div>
+          )}
+
+          {evaluation.goal === 'drift' && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label htmlFor="lab-drift-score" className="block text-[11px] text-zinc-300 mb-1">
+                  {en ? 'Best Drift Score (pts)' : 'Skor Drift Terbaik (poin)'}
+                </label>
+                <NumericDraftInput
+                  id="lab-drift-score"
+                  min={0}
+                  max={500000}
+                  value={goalBaseline?.drift?.bestScorePts ?? 0}
+                  onChangeValue={(v) =>
+                    onChangeGoalBaseline({
+                      ...goalBaseline,
+                      drift: {
+                        bestScorePts: v,
+                        peakAngleDeg: goalBaseline?.drift?.peakAngleDeg ?? 0,
+                        entrySpeedKmh: goalBaseline?.drift?.entrySpeedKmh ?? 0,
+                        notes: goalBaseline?.drift?.notes ?? '',
+                      },
+                    })
+                  }
+                  className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="lab-drift-angle" className="block text-[11px] text-zinc-300 mb-1">
+                  {en ? 'Peak Slip Angle (°)' : 'Sudut Drift Maks (°)'}
+                </label>
+                <NumericDraftInput
+                  id="lab-drift-angle"
+                  min={0}
+                  max={90}
+                  value={goalBaseline?.drift?.peakAngleDeg ?? 0}
+                  onChangeValue={(v) =>
+                    onChangeGoalBaseline({
+                      ...goalBaseline,
+                      drift: {
+                        bestScorePts: goalBaseline?.drift?.bestScorePts ?? 0,
+                        peakAngleDeg: v,
+                        entrySpeedKmh: goalBaseline?.drift?.entrySpeedKmh ?? 0,
+                        notes: goalBaseline?.drift?.notes ?? '',
+                      },
+                    })
+                  }
+                  className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="lab-drift-entry" className="block text-[11px] text-zinc-300 mb-1">
+                  {en ? 'Entry Speed (km/h)' : 'Kecepatan Masuk (km/h)'}
+                </label>
+                <NumericDraftInput
+                  id="lab-drift-entry"
+                  min={0}
+                  max={400}
+                  value={goalBaseline?.drift?.entrySpeedKmh ?? 0}
+                  onChangeValue={(v) =>
+                    onChangeGoalBaseline({
+                      ...goalBaseline,
+                      drift: {
+                        bestScorePts: goalBaseline?.drift?.bestScorePts ?? 0,
+                        peakAngleDeg: goalBaseline?.drift?.peakAngleDeg ?? 0,
+                        entrySpeedKmh: v,
+                        notes: goalBaseline?.drift?.notes ?? '',
+                      },
+                    })
+                  }
+                  className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                />
+              </div>
+            </div>
+          )}
+
+          {evaluation.goal === 'rally' && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label htmlFor="lab-rally-stage" className="block text-[11px] text-zinc-300 mb-1">
+                  {en ? 'Stage Time (s)' : 'Waktu Stage (detik)'}
+                </label>
+                <NumericDraftInput
+                  id="lab-rally-stage"
+                  min={0}
+                  max={1800}
+                  value={goalBaseline?.rally?.stageTimeSec ?? 0}
+                  onChangeValue={(v) =>
+                    onChangeGoalBaseline({
+                      ...goalBaseline,
+                      rally: {
+                        stageTimeSec: v,
+                        avgSpeedKmh: goalBaseline?.rally?.avgSpeedKmh ?? 0,
+                        topJumpSpeedKmh: goalBaseline?.rally?.topJumpSpeedKmh ?? 0,
+                        notes: goalBaseline?.rally?.notes ?? '',
+                      },
+                    })
+                  }
+                  className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="lab-rally-avg" className="block text-[11px] text-zinc-300 mb-1">
+                  {en ? 'Avg Stage Speed (km/h)' : 'Rata-rata Kecepatan (km/h)'}
+                </label>
+                <NumericDraftInput
+                  id="lab-rally-avg"
+                  min={0}
+                  max={350}
+                  value={goalBaseline?.rally?.avgSpeedKmh ?? 0}
+                  onChangeValue={(v) =>
+                    onChangeGoalBaseline({
+                      ...goalBaseline,
+                      rally: {
+                        stageTimeSec: goalBaseline?.rally?.stageTimeSec ?? 0,
+                        avgSpeedKmh: v,
+                        topJumpSpeedKmh: goalBaseline?.rally?.topJumpSpeedKmh ?? 0,
+                        notes: goalBaseline?.rally?.notes ?? '',
+                      },
+                    })
+                  }
+                  className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="lab-rally-top" className="block text-[11px] text-zinc-300 mb-1">
+                  {en ? 'Max Gravel Speed (km/h)' : 'Top Speed Gravel (km/h)'}
+                </label>
+                <NumericDraftInput
+                  id="lab-rally-top"
+                  min={0}
+                  max={400}
+                  value={goalBaseline?.rally?.topJumpSpeedKmh ?? 0}
+                  onChangeValue={(v) =>
+                    onChangeGoalBaseline({
+                      ...goalBaseline,
+                      rally: {
+                        stageTimeSec: goalBaseline?.rally?.stageTimeSec ?? 0,
+                        avgSpeedKmh: goalBaseline?.rally?.avgSpeedKmh ?? 0,
+                        topJumpSpeedKmh: v,
+                        notes: goalBaseline?.rally?.notes ?? '',
+                      },
+                    })
+                  }
+                  className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                />
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Highlights & Quick Jump */}
       <section className="cockpit-card p-5 space-y-3">

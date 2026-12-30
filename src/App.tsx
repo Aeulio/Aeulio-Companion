@@ -36,6 +36,7 @@ import {
   BuildGoalType,
   DragLabState,
   DragTimeMetrics,
+  GoalBaselineData,
   MainTabId,
   ParsedPcResult,
   PartialTuningPatch,
@@ -57,7 +58,11 @@ import {
   sortProjectsByUpdated,
   upsertProject,
 } from './utils/projectStore';
-import { installBeamngLuaExtension, isTauriRuntime } from './utils/tauriBridge';
+import {
+  getSavedBeamngLuaFolder,
+  installBeamngLuaExtension,
+  isTauriRuntime,
+} from './utils/tauriBridge';
 import { applyTuningPatch } from './utils/tuningMerge';
 
 type AppView = 'garage' | 'workspace' | 'wizard' | 'settings';
@@ -157,6 +162,9 @@ export default function App() {
   const [dragLab, setDragLab] = useState<DragLabState>(
     boot.initialActive?.dragLab ?? createDefaultDragLab()
   );
+  const [goalBaseline, setGoalBaseline] = useState<GoalBaselineData | undefined>(
+    boot.initialActive?.goalBaseline
+  );
   const [activeTab, setActiveTab] = useState<MainTabId>(
     boot.initialActive ? getInitialTab(boot.initialActive.setup) : 'drag_lab'
   );
@@ -182,7 +190,8 @@ export default function App() {
   // Desktop Windows (.exe): auto-sync rls_telemetry_sender.lua into BeamNG user folder on startup
   useEffect(() => {
     if (!isTauriRuntime()) return;
-    void installBeamngLuaExtension(BEAMNG_LUA_TELEMETRY_SCRIPT, lang);
+    const savedLuaDir = getSavedBeamngLuaFolder();
+    void installBeamngLuaExtension(BEAMNG_LUA_TELEMETRY_SCRIPT, lang, savedLuaDir);
     // Run once on startup
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -197,6 +206,7 @@ export default function App() {
         existing.setup === setup &&
         existing.tune === tune &&
         existing.dragLab === dragLab &&
+        existing.goalBaseline === goalBaseline &&
         prev.activeProjectId === activeProjectId
       ) {
         return prev;
@@ -206,6 +216,7 @@ export default function App() {
         setup,
         tune,
         dragLab,
+        goalBaseline,
         updatedAt: new Date().toISOString(),
       };
       return {
@@ -214,7 +225,7 @@ export default function App() {
         projects: upsertProject(prev.projects, updated),
       };
     });
-  }, [view, activeProjectId, setup, tune, dragLab]);
+  }, [view, activeProjectId, setup, tune, dragLab, goalBaseline]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -228,6 +239,7 @@ export default function App() {
     setSetup(project.setup);
     setTune(project.tune);
     setDragLab(project.dragLab);
+    setGoalBaseline(project.goalBaseline);
     setAutoTuneLogs([]);
     setActiveTab(getInitialTab(project.setup));
     setGarage((prev) => ({
@@ -294,7 +306,8 @@ export default function App() {
   const handleCompleteWizard = (
     nextSetup: VehicleSetup,
     pcImport?: ParsedPcResult,
-    dragBaseline?: DragTimeMetrics & { notes: string }
+    dragBaseline?: DragTimeMetrics & { notes: string },
+    nextGoalBaseline?: GoalBaselineData
   ) => {
     const basePreset = createDefaultPreset(nextSetup);
     const nextTune = pcImport?.success
@@ -305,13 +318,15 @@ export default function App() {
       const nextDragLab: DragLabState = dragBaseline
         ? { ...dragLab, baseline: { ...dragBaseline } }
         : dragLab;
+      const mergedGoalBaseline = nextGoalBaseline ?? goalBaseline;
       const existing = garage.projects.find((p) => p.id === activeProjectId);
       const updated = createProjectRecord(
         nextSetup,
         nextTune,
         nextDragLab,
         new Date().toISOString(),
-        activeProjectId
+        activeProjectId,
+        mergedGoalBaseline
       );
       if (existing) {
         updated.createdAt = existing.createdAt;
@@ -327,7 +342,14 @@ export default function App() {
       if (dragBaseline) {
         nextDragLab.baseline = { ...dragBaseline };
       }
-      const created = createProjectRecord(nextSetup, nextTune, nextDragLab);
+      const created = createProjectRecord(
+        nextSetup,
+        nextTune,
+        nextDragLab,
+        undefined,
+        undefined,
+        nextGoalBaseline
+      );
       setGarage((prev) => ({
         version: 1,
         activeProjectId: created.id,
@@ -479,6 +501,7 @@ export default function App() {
           <OnboardingWizard
             initialSetup={isEdit ? setup : { ...DEFAULT_SETUP, carName: '' }}
             initialDragBaseline={isEdit ? dragLab.baseline : undefined}
+            initialGoalBaseline={isEdit ? goalBaseline : undefined}
             cancelLabel={isEdit ? t.backToProject : t.backToGarage}
             finishLabel={isEdit ? t.wizard.saveChanges : t.wizard.saveOpen}
             onComplete={handleCompleteWizard}
@@ -773,7 +796,9 @@ export default function App() {
                 tune={tune}
                 adviceList={adviceList}
                 dragLab={dragLab}
+                goalBaseline={goalBaseline}
                 onChangeDragLab={setDragLab}
+                onChangeGoalBaseline={setGoalBaseline}
                 onJumpToTab={setActiveTab}
               />
             )}

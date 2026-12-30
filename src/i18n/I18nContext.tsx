@@ -226,9 +226,18 @@ export const COPY = {
       step2Title: 'What are you building this car for?',
       step2Desc:
         'Spring rates, camber, tire pressures, and gear spacing all depend on the job.',
-      dragBaselineTitle: 'Current drag times (optional)',
+      dragBaselineTitle: 'BeamNG drag timeslip (optional)',
       dragBaselineDesc:
-        'Add your best baseline numbers to compare against later in Drag Lab.',
+        'Copy your numbers straight from the BeamNG drag strip timeslip, or leave fields at 0 to skip.',
+      trackBaselineTitle: 'Current track benchmark (optional)',
+      trackBaselineDesc:
+        'Optional reference from BeamNG Time Trials so you can track lap gains later in Track Lab (leave at 0 to skip).',
+      driftBaselineTitle: 'Current drift benchmark (optional)',
+      driftBaselineDesc:
+        'Optional starting benchmark from BeamNG drift zones or gymkhana (leave at 0 to skip).',
+      rallyBaselineTitle: 'Current rally stage benchmark (optional)',
+      rallyBaselineDesc:
+        'Optional reference time and gravel pace from a BeamNG rally stage (leave at 0 to skip).',
       step3Title: 'Where should the numbers come from?',
       step3Desc:
         'Start from a preset, drop in a BeamNG .pc file, or open Live Telemetry right away.',
@@ -610,9 +619,18 @@ export const COPY = {
       step2Title: 'Mobil ini dipakai untuk apa?',
       step2Desc:
         'Target kekerasan per, camber, tekanan ban, dan jarak gigi berubah sesuai tujuan.',
-      dragBaselineTitle: 'Catatan waktu drag awal (opsional)',
+      dragBaselineTitle: 'Timeslip drag awal BeamNG (opsional)',
       dragBaselineDesc:
-        'Masukkan waktu terbaik sekarang supaya nanti bisa dibandingkan di Drag Lab.',
+        'Salin langsung dari layar Timeslip drag strip BeamNG, atau isi 0 kalau belum ada patokan.',
+      trackBaselineTitle: 'Catatan waktu track awal (opsional)',
+      trackBaselineDesc:
+        'Opsional: isi patokan lap dari Time Trial BeamNG buat perbandingan nanti di Track Lab (biarkan 0 kalau belum ada).',
+      driftBaselineTitle: 'Catatan hasil drift awal (opsional)',
+      driftBaselineDesc:
+        'Opsional: catat skor drift atau sudut andalan dari BeamNG sekarang (biarkan 0 kalau belum ada).',
+      rallyBaselineTitle: 'Catatan stage rally awal (opsional)',
+      rallyBaselineDesc:
+        'Opsional: catat waktu stage dan kecepatan rata-rata di gravel buat patokan di Rally Lab (biarkan 0 kalau belum ada).',
       step3Title: 'Mau mulai dari data mana?',
       step3Desc:
         'Pakai angka preset, unggah file .pc dari BeamNG, atau langsung buka Live Telemetry.',

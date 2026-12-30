@@ -67,3 +67,49 @@ test('sampleCoiloverBounce decays over time', () => {
   assert.ok(initial > 30);
   assert.ok(settled < 5);
 });
+
+test('estimateDragAfterMetrics and sampleDragRunAtTime allow 0 and sub-60 km/h baselines cleanly', () => {
+  const setup = {
+    carName: 'Ibishu Yoru Roller',
+    aspiration: 'turbo' as const,
+    drivetrain: 'awd' as const,
+    goal: 'drag' as const,
+    dataSource: 'manual' as const,
+  };
+  const tune = createDefaultPreset(setup);
+  const advice = evaluateMechanicAdvice(setup, tune);
+
+  // Zeroed baseline stays 0 with no NaN
+  const zeroBaseline = {
+    quarterMileSec: 0,
+    trapSpeedKmh: 0,
+    sixtyFtSec: 0,
+    eighthMileSec: 0,
+    eighthSpeedKmh: 0,
+    threeThirtyFtSec: 0,
+    thousandFtSec: 0,
+    reactionTimeSec: 0,
+    zeroToHundredSec: 0,
+  };
+  const zeroRes = estimateDragAfterMetrics(zeroBaseline, setup, tune, advice);
+  assert.equal(zeroRes.metrics.quarterMileSec, 0);
+  assert.equal(zeroRes.metrics.trapSpeedKmh, 0);
+  assert.equal(zeroRes.metrics.eighthMileSec, 0);
+  assert.equal(zeroRes.deltaQuarterSec, 0);
+
+  const zeroSample = sampleDragRunAtTime(zeroBaseline, 1.0);
+  assert.equal(zeroSample.distanceM, 0);
+  assert.equal(zeroSample.speedKmh, 0);
+  assert.equal(zeroSample.finished, true);
+
+  // Sub-60 km/h trap speed is never clamped up to 60 or 90
+  const slowBaseline = {
+    ...zeroBaseline,
+    quarterMileSec: 18.5,
+    trapSpeedKmh: 45,
+    sixtyFtSec: 2.8,
+  };
+  const slowRes = estimateDragAfterMetrics(slowBaseline, setup, tune, advice);
+  assert.ok(slowRes.metrics.trapSpeedKmh < 60 && slowRes.metrics.trapSpeedKmh > 0);
+});
+

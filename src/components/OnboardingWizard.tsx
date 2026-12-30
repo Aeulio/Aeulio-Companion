@@ -6,6 +6,7 @@ import {
   FileJson,
   Gauge,
   Radio,
+  RotateCcw,
   Sliders,
   Upload,
 } from 'lucide-react';
@@ -20,23 +21,29 @@ import {
   BuildGoalType,
   DataSourceType,
   DragTimeMetrics,
+  DriftBaselineMetrics,
   DrivetrainType,
+  GoalBaselineData,
   ParsedPcResult,
+  RallyBaselineMetrics,
+  TrackBaselineMetrics,
   VehicleSetup,
 } from '../types/tuning';
-import { APP_VERSION } from '../utils/appUpdate';
 import { parseBeamNgPcJson } from '../utils/pcParser';
 import { useI18n } from '../i18n/I18nContext';
+import { NumericDraftInput } from './NumericDraftInput';
 
 interface OnboardingWizardProps {
   initialSetup: VehicleSetup;
   initialDragBaseline?: DragTimeMetrics & { notes: string };
+  initialGoalBaseline?: GoalBaselineData;
   cancelLabel?: string;
   finishLabel?: string;
   onComplete: (
     setup: VehicleSetup,
     pcImport?: ParsedPcResult,
-    dragBaseline?: DragTimeMetrics & { notes: string }
+    dragBaseline?: DragTimeMetrics & { notes: string },
+    goalBaseline?: GoalBaselineData
   ) => void;
   onCancel?: () => void;
 }
@@ -51,6 +58,7 @@ const STEP_TITLES = [
 export function OnboardingWizard({
   initialSetup,
   initialDragBaseline,
+  initialGoalBaseline,
   cancelLabel,
   finishLabel,
   onComplete,
@@ -68,15 +76,43 @@ export function OnboardingWizard({
   const [drivetrain, setDrivetrain] = useState<DrivetrainType>(initialSetup.drivetrain);
   const [goal, setGoal] = useState<BuildGoalType>(initialSetup.goal);
   const [dataSource, setDataSource] = useState<DataSourceType>(initialSetup.dataSource);
-  const [dragBaseline, setDragBaseline] = useState<DragTimeMetrics & { notes: string }>(
-    initialDragBaseline ?? {
-      quarterMileSec: 10.65,
-      trapSpeedKmh: 214,
-      zeroToHundredSec: 3.18,
-      sixtyFtSec: 1.76,
-      notes: lang === 'en' ? 'Initial baseline before tuning' : 'Baseline awal sebelum tuning',
-    }
-  );
+
+  const [dragBaseline, setDragBaseline] = useState<DragTimeMetrics & { notes: string }>(() => ({
+    quarterMileSec: initialDragBaseline?.quarterMileSec ?? 10.65,
+    trapSpeedKmh: initialDragBaseline?.trapSpeedKmh ?? 214,
+    sixtyFtSec: initialDragBaseline?.sixtyFtSec ?? 1.76,
+    eighthMileSec: initialDragBaseline?.eighthMileSec ?? 6.82,
+    eighthSpeedKmh: initialDragBaseline?.eighthSpeedKmh ?? 168,
+    threeThirtyFtSec: initialDragBaseline?.threeThirtyFtSec ?? 4.45,
+    thousandFtSec: initialDragBaseline?.thousandFtSec ?? 8.89,
+    reactionTimeSec: initialDragBaseline?.reactionTimeSec ?? 0.35,
+    zeroToHundredSec: initialDragBaseline?.zeroToHundredSec ?? 0,
+    notes:
+      initialDragBaseline?.notes ??
+      (lang === 'en' ? 'Initial baseline before tuning' : 'Baseline awal sebelum tuning'),
+  }));
+
+  const [trackBaseline, setTrackBaseline] = useState<TrackBaselineMetrics>(() => ({
+    bestLapSec: initialGoalBaseline?.track?.bestLapSec ?? 0,
+    topSpeedKmh: initialGoalBaseline?.track?.topSpeedKmh ?? 0,
+    peakLateralG: initialGoalBaseline?.track?.peakLateralG ?? 0,
+    notes: initialGoalBaseline?.track?.notes ?? '',
+  }));
+
+  const [driftBaseline, setDriftBaseline] = useState<DriftBaselineMetrics>(() => ({
+    bestScorePts: initialGoalBaseline?.drift?.bestScorePts ?? 0,
+    peakAngleDeg: initialGoalBaseline?.drift?.peakAngleDeg ?? 0,
+    entrySpeedKmh: initialGoalBaseline?.drift?.entrySpeedKmh ?? 0,
+    notes: initialGoalBaseline?.drift?.notes ?? '',
+  }));
+
+  const [rallyBaseline, setRallyBaseline] = useState<RallyBaselineMetrics>(() => ({
+    stageTimeSec: initialGoalBaseline?.rally?.stageTimeSec ?? 0,
+    avgSpeedKmh: initialGoalBaseline?.rally?.avgSpeedKmh ?? 0,
+    topJumpSpeedKmh: initialGoalBaseline?.rally?.topJumpSpeedKmh ?? 0,
+    notes: initialGoalBaseline?.rally?.notes ?? '',
+  }));
+
   const [parsedPc, setParsedPc] = useState<ParsedPcResult | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -110,7 +146,33 @@ export function OnboardingWizard({
     setCarName('Sunburst RLS Sample');
   };
 
+  const handleClearDragZero = () => {
+    setDragBaseline((prev) => ({
+      ...prev,
+      quarterMileSec: 0,
+      trapSpeedKmh: 0,
+      sixtyFtSec: 0,
+      eighthMileSec: 0,
+      eighthSpeedKmh: 0,
+      threeThirtyFtSec: 0,
+      thousandFtSec: 0,
+      reactionTimeSec: 0,
+      zeroToHundredSec: 0,
+    }));
+  };
+
   const handleFinish = () => {
+    const goalBaselinePayload: GoalBaselineData = {
+      ...initialGoalBaseline,
+      track: goal === 'track' ? trackBaseline : initialGoalBaseline?.track,
+      drift: goal === 'drift' ? driftBaseline : initialGoalBaseline?.drift,
+      rally: goal === 'rally' ? rallyBaseline : initialGoalBaseline?.rally,
+    };
+    const hasGoalBaseline =
+      Boolean(goalBaselinePayload.track) ||
+      Boolean(goalBaselinePayload.drift) ||
+      Boolean(goalBaselinePayload.rally);
+
     onComplete(
       {
         carName: carName.trim() || (lang === 'en' ? 'BeamNG Setup' : 'Setup BeamNG'),
@@ -121,7 +183,8 @@ export function OnboardingWizard({
         dieselHasTurbo: aspiration === 'diesel' ? dieselHasTurbo : undefined,
       },
       dataSource === 'import_pc' && parsedPc?.success ? parsedPc : undefined,
-      goal === 'drag' ? dragBaseline : undefined
+      goal === 'drag' ? dragBaseline : undefined,
+      hasGoalBaseline ? goalBaselinePayload : undefined
     );
   };
 
@@ -355,92 +418,324 @@ export function OnboardingWizard({
 
               {goal === 'drag' && (
                 <div className="mt-5 p-4 rounded-md bg-[#18181b] border border-orange-500/40 space-y-3">
-                  <div>
-                    <h2 className="font-display font-semibold text-sm text-orange-300">
-                      {t.wizard.dragBaselineTitle}
-                    </h2>
-                    <p className="text-xs text-zinc-400 mt-0.5">
-                      {t.wizard.dragBaselineDesc}
-                    </p>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h2 className="font-display font-semibold text-sm text-orange-300">
+                        {t.wizard.dragBaselineTitle}
+                      </h2>
+                      <p className="text-xs text-zinc-400 mt-0.5">
+                        {t.wizard.dragBaselineDesc}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleClearDragZero}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded border border-zinc-700 text-zinc-300 hover:border-orange-500 hover:text-orange-300 transition-colors cursor-pointer shrink-0"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      {lang === 'en' ? 'Set all to 0' : 'Isi 0 semua'}
+                    </button>
                   </div>
+
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div>
                       <label htmlFor="wiz-et" className="block text-[11px] text-zinc-300 mb-1">
-                        1/4 Mile ET (s)
+                        1/4 Mile (s)
                       </label>
-                      <input
+                      <NumericDraftInput
                         id="wiz-et"
-                        type="number"
-                        step={0.01}
-                        min={3}
-                        max={30}
+                        min={0}
+                        max={60}
                         value={dragBaseline.quarterMileSec}
-                        onChange={(e) => {
-                          const v = Number(e.target.value);
-                          if (Number.isFinite(v) && v > 0) {
-                            setDragBaseline((prev) => ({ ...prev, quarterMileSec: v }));
-                          }
-                        }}
+                        onChangeValue={(v) =>
+                          setDragBaseline((prev) => ({ ...prev, quarterMileSec: v }))
+                        }
                         className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
                       />
                     </div>
                     <div>
                       <label htmlFor="wiz-trap" className="block text-[11px] text-zinc-300 mb-1">
-                        Trap (km/h)
+                        1/4 KM/H (Trap)
                       </label>
-                      <input
+                      <NumericDraftInput
                         id="wiz-trap"
-                        type="number"
-                        step={1}
-                        min={60}
-                        max={550}
+                        min={0}
+                        max={700}
                         value={dragBaseline.trapSpeedKmh}
-                        onChange={(e) => {
-                          const v = Number(e.target.value);
-                          if (Number.isFinite(v) && v > 0) {
-                            setDragBaseline((prev) => ({ ...prev, trapSpeedKmh: v }));
-                          }
-                        }}
+                        onChangeValue={(v) =>
+                          setDragBaseline((prev) => ({ ...prev, trapSpeedKmh: v }))
+                        }
                         className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
                       />
                     </div>
+                    <div>
+                      <label htmlFor="wiz-8th" className="block text-[11px] text-zinc-300 mb-1">
+                        1/8 Mile (s)
+                      </label>
+                      <NumericDraftInput
+                        id="wiz-8th"
+                        min={0}
+                        max={40}
+                        value={dragBaseline.eighthMileSec ?? 0}
+                        onChangeValue={(v) =>
+                          setDragBaseline((prev) => ({ ...prev, eighthMileSec: v }))
+                        }
+                        className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="wiz-8th-spd" className="block text-[11px] text-zinc-300 mb-1">
+                        1/8 KM/H
+                      </label>
+                      <NumericDraftInput
+                        id="wiz-8th-spd"
+                        min={0}
+                        max={600}
+                        value={dragBaseline.eighthSpeedKmh ?? 0}
+                        onChangeValue={(v) =>
+                          setDragBaseline((prev) => ({ ...prev, eighthSpeedKmh: v }))
+                        }
+                        className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                      />
+                    </div>
+
                     <div>
                       <label htmlFor="wiz-60ft" className="block text-[11px] text-zinc-300 mb-1">
-                        60ft (s)
+                        60 ft (s)
                       </label>
-                      <input
+                      <NumericDraftInput
                         id="wiz-60ft"
-                        type="number"
-                        step={0.01}
-                        min={0.7}
-                        max={5}
+                        min={0}
+                        max={15}
                         value={dragBaseline.sixtyFtSec}
-                        onChange={(e) => {
-                          const v = Number(e.target.value);
-                          if (Number.isFinite(v) && v > 0) {
-                            setDragBaseline((prev) => ({ ...prev, sixtyFtSec: v }));
-                          }
-                        }}
+                        onChangeValue={(v) =>
+                          setDragBaseline((prev) => ({ ...prev, sixtyFtSec: v }))
+                        }
                         className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
                       />
                     </div>
                     <div>
-                      <label htmlFor="wiz-0100" className="block text-[11px] text-zinc-300 mb-1">
-                        0–100 km/h (s)
+                      <label htmlFor="wiz-330ft" className="block text-[11px] text-zinc-300 mb-1">
+                        330 ft (s)
                       </label>
-                      <input
-                        id="wiz-0100"
-                        type="number"
-                        step={0.01}
-                        min={0.5}
-                        max={18}
-                        value={dragBaseline.zeroToHundredSec}
-                        onChange={(e) => {
-                          const v = Number(e.target.value);
-                          if (Number.isFinite(v) && v > 0) {
-                            setDragBaseline((prev) => ({ ...prev, zeroToHundredSec: v }));
-                          }
-                        }}
+                      <NumericDraftInput
+                        id="wiz-330ft"
+                        min={0}
+                        max={25}
+                        value={dragBaseline.threeThirtyFtSec ?? 0}
+                        onChangeValue={(v) =>
+                          setDragBaseline((prev) => ({ ...prev, threeThirtyFtSec: v }))
+                        }
+                        className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="wiz-1000ft" className="block text-[11px] text-zinc-300 mb-1">
+                        1000 ft (s)
+                      </label>
+                      <NumericDraftInput
+                        id="wiz-1000ft"
+                        min={0}
+                        max={45}
+                        value={dragBaseline.thousandFtSec ?? 0}
+                        onChangeValue={(v) =>
+                          setDragBaseline((prev) => ({ ...prev, thousandFtSec: v }))
+                        }
+                        className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="wiz-rt" className="block text-[11px] text-zinc-300 mb-1">
+                        R/T (s)
+                      </label>
+                      <NumericDraftInput
+                        id="wiz-rt"
+                        min={0}
+                        max={10}
+                        value={dragBaseline.reactionTimeSec ?? 0}
+                        onChangeValue={(v) =>
+                          setDragBaseline((prev) => ({ ...prev, reactionTimeSec: v }))
+                        }
+                        className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {goal === 'track' && (
+                <div className="mt-5 p-4 rounded-md bg-[#18181b] border border-orange-500/40 space-y-3">
+                  <div>
+                    <h2 className="font-display font-semibold text-sm text-orange-300">
+                      {t.wizard.trackBaselineTitle}
+                    </h2>
+                    <p className="text-xs text-zinc-400 mt-0.5">
+                      {t.wizard.trackBaselineDesc}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label htmlFor="wiz-track-lap" className="block text-[11px] text-zinc-300 mb-1">
+                        {lang === 'en' ? 'Best Lap (s)' : 'Best Lap (detik)'}
+                      </label>
+                      <NumericDraftInput
+                        id="wiz-track-lap"
+                        min={0}
+                        max={900}
+                        value={trackBaseline.bestLapSec}
+                        onChangeValue={(v) =>
+                          setTrackBaseline((prev) => ({ ...prev, bestLapSec: v }))
+                        }
+                        className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="wiz-track-spd" className="block text-[11px] text-zinc-300 mb-1">
+                        {lang === 'en' ? 'Top Straight Speed (km/h)' : 'Top Speed Trek Lurus (km/h)'}
+                      </label>
+                      <NumericDraftInput
+                        id="wiz-track-spd"
+                        min={0}
+                        max={600}
+                        value={trackBaseline.topSpeedKmh}
+                        onChangeValue={(v) =>
+                          setTrackBaseline((prev) => ({ ...prev, topSpeedKmh: v }))
+                        }
+                        className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="wiz-track-g" className="block text-[11px] text-zinc-300 mb-1">
+                        {lang === 'en' ? 'Peak Cornering G' : 'Grip Tikungan Maks (G)'}
+                      </label>
+                      <NumericDraftInput
+                        id="wiz-track-g"
+                        min={0}
+                        max={5}
+                        value={trackBaseline.peakLateralG}
+                        onChangeValue={(v) =>
+                          setTrackBaseline((prev) => ({ ...prev, peakLateralG: v }))
+                        }
+                        className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {goal === 'drift' && (
+                <div className="mt-5 p-4 rounded-md bg-[#18181b] border border-orange-500/40 space-y-3">
+                  <div>
+                    <h2 className="font-display font-semibold text-sm text-orange-300">
+                      {t.wizard.driftBaselineTitle}
+                    </h2>
+                    <p className="text-xs text-zinc-400 mt-0.5">
+                      {t.wizard.driftBaselineDesc}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label htmlFor="wiz-drift-score" className="block text-[11px] text-zinc-300 mb-1">
+                        {lang === 'en' ? 'Best Drift Score (pts)' : 'Skor Drift Terbaik (poin)'}
+                      </label>
+                      <NumericDraftInput
+                        id="wiz-drift-score"
+                        min={0}
+                        max={500000}
+                        value={driftBaseline.bestScorePts}
+                        onChangeValue={(v) =>
+                          setDriftBaseline((prev) => ({ ...prev, bestScorePts: v }))
+                        }
+                        className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="wiz-drift-angle" className="block text-[11px] text-zinc-300 mb-1">
+                        {lang === 'en' ? 'Peak Slip Angle (°)' : 'Sudut Drift Maks (°)'}
+                      </label>
+                      <NumericDraftInput
+                        id="wiz-drift-angle"
+                        min={0}
+                        max={90}
+                        value={driftBaseline.peakAngleDeg}
+                        onChangeValue={(v) =>
+                          setDriftBaseline((prev) => ({ ...prev, peakAngleDeg: v }))
+                        }
+                        className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="wiz-drift-entry" className="block text-[11px] text-zinc-300 mb-1">
+                        {lang === 'en' ? 'Corner Entry Speed (km/h)' : 'Kecepatan Masuk Tikungan (km/h)'}
+                      </label>
+                      <NumericDraftInput
+                        id="wiz-drift-entry"
+                        min={0}
+                        max={400}
+                        value={driftBaseline.entrySpeedKmh}
+                        onChangeValue={(v) =>
+                          setDriftBaseline((prev) => ({ ...prev, entrySpeedKmh: v }))
+                        }
+                        className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {goal === 'rally' && (
+                <div className="mt-5 p-4 rounded-md bg-[#18181b] border border-orange-500/40 space-y-3">
+                  <div>
+                    <h2 className="font-display font-semibold text-sm text-orange-300">
+                      {t.wizard.rallyBaselineTitle}
+                    </h2>
+                    <p className="text-xs text-zinc-400 mt-0.5">
+                      {t.wizard.rallyBaselineDesc}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label htmlFor="wiz-rally-stage" className="block text-[11px] text-zinc-300 mb-1">
+                        {lang === 'en' ? 'Stage Time (s)' : 'Waktu Stage (detik)'}
+                      </label>
+                      <NumericDraftInput
+                        id="wiz-rally-stage"
+                        min={0}
+                        max={1800}
+                        value={rallyBaseline.stageTimeSec}
+                        onChangeValue={(v) =>
+                          setRallyBaseline((prev) => ({ ...prev, stageTimeSec: v }))
+                        }
+                        className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="wiz-rally-avg" className="block text-[11px] text-zinc-300 mb-1">
+                        {lang === 'en' ? 'Avg Stage Speed (km/h)' : 'Rata-rata Kecepatan (km/h)'}
+                      </label>
+                      <NumericDraftInput
+                        id="wiz-rally-avg"
+                        min={0}
+                        max={350}
+                        value={rallyBaseline.avgSpeedKmh}
+                        onChangeValue={(v) =>
+                          setRallyBaseline((prev) => ({ ...prev, avgSpeedKmh: v }))
+                        }
+                        className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="wiz-rally-top" className="block text-[11px] text-zinc-300 mb-1">
+                        {lang === 'en' ? 'Max Gravel Speed (km/h)' : 'Top Speed Gravel (km/h)'}
+                      </label>
+                      <NumericDraftInput
+                        id="wiz-rally-top"
+                        min={0}
+                        max={400}
+                        value={rallyBaseline.topJumpSpeedKmh}
+                        onChangeValue={(v) =>
+                          setRallyBaseline((prev) => ({ ...prev, topJumpSpeedKmh: v }))
+                        }
                         className="w-full h-9 px-2.5 rounded bg-[#121215] border border-zinc-700 font-mono tabular-nums text-xs text-zinc-100 focus:border-orange-500 outline-none"
                       />
                     </div>

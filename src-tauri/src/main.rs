@@ -65,6 +65,13 @@ struct InstallLuaResult {
     message: String,
 }
 
+#[derive(Serialize)]
+struct PickFolderResult {
+    cancelled: bool,
+    path: Option<String>,
+    error: Option<String>,
+}
+
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -242,22 +249,87 @@ fn collect_beamng_roots(base: &Path, results: &mut Vec<PathBuf>) {
     }
 }
 
+fn read_startup_ini_user_path(base: &Path) -> Option<PathBuf> {
+    let ini = base.join("startup.ini");
+    let content = fs::read_to_string(ini).ok()?;
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with(';') || trimmed.starts_with('#') {
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once('=') {
+            if k.trim().eq_ignore_ascii_case("userpath") {
+                let raw = v.trim().trim_matches('"').trim_matches('\'').trim();
+                if !raw.is_empty() {
+                    return Some(PathBuf::from(raw));
+                }
+            }
+        }
+    }
+    None
+}
+
 fn find_beamng_user_dirs() -> Vec<PathBuf> {
     let mut results = Vec::new();
     if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
         if !local_app_data.is_empty() {
             let local_base = Path::new(&local_app_data);
-            collect_beamng_roots(&local_base.join("BeamNG.drive"), &mut results);
-            collect_beamng_roots(&local_base.join("BeamNG").join("BeamNG.drive"), &mut results);
+            for candidate in [
+                local_base.join("BeamNG.drive"),
+                local_base.join("BeamNG").join("BeamNG.drive"),
+            ] {
+                if let Some(custom_root) = read_startup_ini_user_path(&candidate) {
+                    collect_beamng_roots(&custom_root, &mut results);
+                }
+                collect_beamng_roots(&candidate, &mut results);
+            }
         }
     }
     if let Ok(user_profile) = std::env::var("USERPROFILE") {
         if !user_profile.is_empty() {
             let docs_beamng = Path::new(&user_profile).join("Documents").join("BeamNG.drive");
+            if let Some(custom_root) = read_startup_ini_user_path(&docs_beamng) {
+                collect_beamng_roots(&custom_root, &mut results);
+            }
             collect_beamng_roots(&docs_beamng, &mut results);
         }
     }
     results
+}
+
+fn path_last_lower(path: &Path) -> Option<String> {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .map(|s| s.to_ascii_lowercase())
+}
+
+fn resolve_custom_lua_target_dirs(chosen: &Path) -> Vec<PathBuf> {
+    let name = path_last_lower(chosen);
+    let parent_name = chosen.parent().and_then(path_last_lower);
+
+    if name.as_deref() == Some("auto") && parent_name.as_deref() == Some("extensions") {
+        return vec![chosen.to_path_buf()];
+    }
+    if name.as_deref() == Some("extensions") && parent_name.as_deref() == Some("vehicle") {
+        return vec![chosen.join("auto")];
+    }
+    if name.as_deref() == Some("vehicle") && parent_name.as_deref() == Some("lua") {
+        return vec![chosen.join("extensions").join("auto")];
+    }
+    if name.as_deref() == Some("lua") {
+        return vec![chosen.join("vehicle").join("extensions").join("auto")];
+    }
+
+    let mut roots = Vec::new();
+    collect_beamng_roots(chosen, &mut roots);
+    if roots.is_empty() {
+        vec![chosen.join("lua").join("vehicle").join("extensions").join("auto")]
+    } else {
+        roots
+            .into_iter()
+            .map(|r| r.join("lua").join("vehicle").join("extensions").join("auto"))
+            .collect()
+    }
 }
 
 #[tauri::command]
@@ -274,26 +346,180 @@ fn get_udp_status(state: State<'_, Arc<UdpState>>) -> UdpStatusDto {
     }
 }
 
-#[tauri::command]
-fn install_beamng_lua(lua_content: String, lang: Option<String>) -> InstallLuaResult {
-    let en = lang.as_deref() == Some("en");
-    let dirs = find_beamng_user_dirs();
-    if dirs.is_empty() {
-        return InstallLuaResult {
-            ok: false,
-            installed_paths: vec![],
-            message: if en {
-                "BeamNG.drive user folder was not found automatically in %LOCALAPPDATA% or Documents. Download rls_telemetry_sender.lua and place it manually in lua\\vehicle\\extensions\\auto\\.".to_string()
-            } else {
-                "Folder user BeamNG.drive tidak ditemukan otomatis di %LOCALAPPDATA% atau Documents. Download rls_telemetry_sender.lua lalu taruh manual ke lua\\vehicle\\extensions\\auto\\.".to_string()
-            },
-        };
+#[cfg(target_os = "windows")]
+fn pick_folder_dialog_blocking(initial_path: Option<String>, en: bool) -> PickFolderResult {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let title = if en {
+        "Choose your BeamNG user folder (e.g. F:\\BeamNG.drive) or lua\\vehicle\\extensions\\auto folder"
+    } else {
+        "Pilih folder user BeamNG (misal F:\\BeamNG.drive) atau langsung folder lua\\vehicle\\extensions\\auto"
+    };
+    let script = r#"
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms | Out-Null
+Add-Type -AssemblyName System.Drawing | Out-Null
+[System.Windows.Forms.Application]::EnableVisualStyles()
+
+$owner = New-Object System.Windows.Forms.Form
+$owner.TopMost = $true
+$owner.StartPosition = 'Manual'
+$owner.Location = New-Object System.Drawing.Point(-32000, -32000)
+$owner.Size = New-Object System.Drawing.Size(1, 1)
+$owner.ShowInTaskbar = $false
+
+$dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+$dlg.Description = $env:RLS_PICK_TITLE
+$dlg.ShowNewFolderButton = $true
+$dlg.RootFolder = [System.Environment+SpecialFolder]::MyComputer
+if ($env:RLS_PICK_INIT -and (Test-Path -LiteralPath $env:RLS_PICK_INIT)) {
+  $dlg.SelectedPath = $env:RLS_PICK_INIT
+}
+$result = $dlg.ShowDialog($owner)
+$owner.Dispose()
+if ($result -eq [System.Windows.Forms.DialogResult]::OK -and $dlg.SelectedPath) {
+  Write-Output "OK:$($dlg.SelectedPath)"
+} else {
+  Write-Output "CANCEL"
+}
+"#;
+    let mut cmd = std::process::Command::new("powershell");
+    cmd.args(["-NoProfile", "-STA", "-Command", script])
+        .env("RLS_PICK_TITLE", title)
+        .creation_flags(CREATE_NO_WINDOW);
+    if let Some(init) = initial_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        cmd.env("RLS_PICK_INIT", init);
+    } else {
+        cmd.env_remove("RLS_PICK_INIT");
     }
+
+    match cmd.output() {
+        Ok(output) => {
+            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            if let Some(picked) = stdout.strip_prefix("OK:") {
+                let p = picked.trim().to_string();
+                if p.is_empty() {
+                    PickFolderResult {
+                        cancelled: true,
+                        path: None,
+                        error: None,
+                    }
+                } else {
+                    PickFolderResult {
+                        cancelled: false,
+                        path: Some(p),
+                        error: None,
+                    }
+                }
+            } else if stdout == "CANCEL" || output.status.success() {
+                PickFolderResult {
+                    cancelled: true,
+                    path: None,
+                    error: None,
+                }
+            } else {
+                let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                PickFolderResult {
+                    cancelled: true,
+                    path: None,
+                    error: Some(if stderr.is_empty() {
+                        "Failed to open folder picker.".to_string()
+                    } else {
+                        stderr
+                    }),
+                }
+            }
+        }
+        Err(e) => PickFolderResult {
+            cancelled: true,
+            path: None,
+            error: Some(e.to_string()),
+        },
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn pick_folder_dialog_blocking(_initial_path: Option<String>, en: bool) -> PickFolderResult {
+    PickFolderResult {
+        cancelled: true,
+        path: None,
+        error: Some(if en {
+            "Folder picker is only available on Windows.".to_string()
+        } else {
+            "Pemilih folder hanya tersedia di Windows.".to_string()
+        }),
+    }
+}
+
+#[tauri::command]
+async fn pick_beamng_lua_folder(
+    initial_path: Option<String>,
+    lang: Option<String>,
+) -> PickFolderResult {
+    let en = lang.as_deref() == Some("en");
+    tauri::async_runtime::spawn_blocking(move || pick_folder_dialog_blocking(initial_path, en))
+        .await
+        .unwrap_or_else(|e| PickFolderResult {
+            cancelled: true,
+            path: None,
+            error: Some(e.to_string()),
+        })
+}
+
+#[tauri::command]
+fn install_beamng_lua(
+    lua_content: String,
+    custom_path: Option<String>,
+    lang: Option<String>,
+) -> InstallLuaResult {
+    let en = lang.as_deref() == Some("en");
+    let custom_trimmed = custom_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let target_dirs: Vec<PathBuf> = if let Some(raw_custom) = custom_trimmed {
+        let chosen = Path::new(raw_custom);
+        if !chosen.exists() {
+            return InstallLuaResult {
+                ok: false,
+                installed_paths: vec![],
+                message: if en {
+                    format!(
+                        "Selected folder was not found ({}). Click Choose Folder & Install Lua to pick it again.",
+                        raw_custom
+                    )
+                } else {
+                    format!(
+                        "Folder pilihan tidak ditemukan ({}). Klik Pilih Folder & Pasang Lua untuk memilih ulang.",
+                        raw_custom
+                    )
+                },
+            };
+        }
+        resolve_custom_lua_target_dirs(chosen)
+    } else {
+        let dirs = find_beamng_user_dirs();
+        if dirs.is_empty() {
+            return InstallLuaResult {
+                ok: false,
+                installed_paths: vec![],
+                message: if en {
+                    "Default BeamNG folder was not found (or you moved it to another drive like F:\\). Click Choose Folder & Install Lua to select your folder.".to_string()
+                } else {
+                    "Folder BeamNG default tidak ditemukan (atau dipindahkan ke drive lain seperti F:\\). Klik Pilih Folder & Pasang Lua untuk memilih foldernya.".to_string()
+                },
+            };
+        }
+        dirs.into_iter()
+            .map(|dir| dir.join("lua").join("vehicle").join("extensions").join("auto"))
+            .collect()
+    };
 
     let mut installed = Vec::new();
     let mut last_err = String::new();
-    for dir in dirs {
-        let target_dir = dir.join("lua").join("vehicle").join("extensions").join("auto");
+    for target_dir in target_dirs {
         if let Err(e) = fs::create_dir_all(&target_dir) {
             last_err = e.to_string();
             continue;
@@ -321,12 +547,12 @@ fn install_beamng_lua(lua_content: String, lang: Option<String>) -> InstallLuaRe
             installed_paths: installed.clone(),
             message: if en {
                 format!(
-                    "Auto-installed to {} BeamNG folder(s). Respawn or reset your car in BeamNG if it is already running.",
+                    "Installed to {} BeamNG folder(s). Reset or respawn your car in BeamNG if it is already running.",
                     installed.len()
                 )
             } else {
                 format!(
-                    "Otomatis terpasang ke {} folder BeamNG! Tinggal respawn/reset mobil di BeamNG bila game sudah terbuka.",
+                    "Berhasil dipasang ke {} folder BeamNG. Reset atau respawn mobil di BeamNG kalau game sudah terbuka.",
                     installed.len()
                 )
             },
@@ -335,15 +561,37 @@ fn install_beamng_lua(lua_content: String, lang: Option<String>) -> InstallLuaRe
 }
 
 #[tauri::command]
-fn open_beamng_lua_folder() -> bool {
-    let dirs = find_beamng_user_dirs();
-    if let Some(first) = dirs.first() {
-        let target = first.join("lua").join("vehicle").join("extensions").join("auto");
+fn open_beamng_lua_folder(custom_path: Option<String>) -> bool {
+    let custom_trimmed = custom_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let first_target = if let Some(raw_custom) = custom_trimmed {
+        let chosen = Path::new(raw_custom);
+        if !chosen.exists() {
+            None
+        } else {
+            resolve_custom_lua_target_dirs(chosen).into_iter().next()
+        }
+    } else {
+        find_beamng_user_dirs()
+            .into_iter()
+            .next()
+            .map(|first| first.join("lua").join("vehicle").join("extensions").join("auto"))
+    };
+
+    if let Some(target) = first_target {
         let _ = fs::create_dir_all(&target);
         #[cfg(target_os = "windows")]
         {
             let _ = std::process::Command::new("explorer").arg(&target).spawn();
             return true;
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = target;
+            return false;
         }
     }
     false
@@ -1110,6 +1358,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             get_udp_status,
+            pick_beamng_lua_folder,
             install_beamng_lua,
             open_beamng_lua_folder,
             check_github_update,

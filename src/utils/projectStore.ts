@@ -1,6 +1,7 @@
 import { createDefaultPreset } from '../data/presets';
 import {
   DragLabState,
+  GoalBaselineData,
   TuningState,
   VehicleSetup,
 } from '../types/tuning';
@@ -15,6 +16,7 @@ export interface SavedProject {
   setup: VehicleSetup;
   tune: TuningState;
   dragLab: DragLabState;
+  goalBaseline?: GoalBaselineData;
   createdAt: string;
   updatedAt: string;
 }
@@ -106,7 +108,8 @@ export function createProjectRecord(
   tune?: TuningState,
   dragLab?: DragLabState,
   nowIso = new Date().toISOString(),
-  id?: string
+  id?: string,
+  goalBaseline?: GoalBaselineData
 ): SavedProject {
   const defaults = createDefaultPreset(setup);
   return {
@@ -114,6 +117,9 @@ export function createProjectRecord(
     setup: { ...setup },
     tune: tune ? hydrateTuningState(tune, defaults) : defaults,
     dragLab: dragLab ? { ...dragLab } : createDefaultDragLab(),
+    goalBaseline: goalBaseline
+      ? (JSON.parse(JSON.stringify(goalBaseline)) as GoalBaselineData)
+      : undefined,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -156,6 +162,9 @@ export function duplicateProject(
       defaults
     ),
     dragLab: JSON.parse(JSON.stringify(source.dragLab)) as DragLabState,
+    goalBaseline: source.goalBaseline
+      ? (JSON.parse(JSON.stringify(source.goalBaseline)) as GoalBaselineData)
+      : undefined,
     createdAt: nowIso,
     updatedAt: nowIso,
   };

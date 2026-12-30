@@ -19,6 +19,7 @@ import {
   Menu,
   Radio,
   RefreshCw,
+  RotateCcw,
   Upload,
 } from 'lucide-react';
 import { SAMPLE_PC_CONFIG } from '../data/presets';
@@ -41,10 +42,14 @@ import {
   InstallLuaResult,
   checkGithubUpdate,
   downloadAndInstallUpdate,
+  getSavedBeamngLuaFolder,
   installBeamngLuaExtension,
+  installBeamngLuaViaBrowserPicker,
   isTauriRuntime,
   openBeamngLuaFolder,
   openExternalUrl,
+  pickBeamngLuaFolder,
+  setSavedBeamngLuaFolder,
 } from '../utils/tauriBridge';
 
 export type SettingsSectionFocus = 'language' | 'lua' | 'import' | 'updates';
@@ -91,8 +96,10 @@ export function SettingsPage({
   const inDesktopApp = useMemo(() => isTauriRuntime(), []);
 
   // Lua & Script state
+  const [customLuaDir, setCustomLuaDir] = useState<string | null>(() => getSavedBeamngLuaFolder());
   const [luaInstallResult, setLuaInstallResult] = useState<InstallLuaResult | null>(null);
   const [luaInstalling, setLuaInstalling] = useState(false);
+  const [luaPicking, setLuaPicking] = useState(false);
   const [showScripts, setShowScripts] = useState(false);
   const [scriptTab, setScriptTab] = useState<'lua' | 'python'>('lua');
   const [copiedScript, setCopiedScript] = useState<'lua' | 'python' | null>(null);
@@ -120,7 +127,7 @@ export function SettingsPage({
     if (!inDesktopApp) return;
     let disposed = false;
     setLuaInstalling(true);
-    installBeamngLuaExtension(BEAMNG_LUA_TELEMETRY_SCRIPT, lang).then((res) => {
+    installBeamngLuaExtension(BEAMNG_LUA_TELEMETRY_SCRIPT, lang, customLuaDir).then((res) => {
       if (disposed) return;
       setLuaInstallResult(res);
       setLuaInstalling(false);
@@ -128,7 +135,7 @@ export function SettingsPage({
     return () => {
       disposed = true;
     };
-  }, [inDesktopApp, lang]);
+  }, [inDesktopApp, lang, customLuaDir]);
 
   useEffect(() => {
     const map = {
@@ -145,7 +152,59 @@ export function SettingsPage({
 
   const handleInstallLua = async () => {
     setLuaInstalling(true);
-    const res = await installBeamngLuaExtension(BEAMNG_LUA_TELEMETRY_SCRIPT, lang);
+    const res = await installBeamngLuaExtension(BEAMNG_LUA_TELEMETRY_SCRIPT, lang, customLuaDir);
+    setLuaInstallResult(res);
+    setLuaInstalling(false);
+  };
+
+  const handleChooseAndInstallLua = async () => {
+    setLuaPicking(true);
+
+    if (!inDesktopApp) {
+      const browserRes = await installBeamngLuaViaBrowserPicker(
+        BEAMNG_LUA_TELEMETRY_SCRIPT,
+        lang
+      );
+      setLuaPicking(false);
+      if (browserRes.cancelled) return;
+      if (browserRes.blockedByFrame) {
+        downloadScript('lua');
+      }
+      setLuaInstallResult({
+        ok: browserRes.ok,
+        installedPaths: browserRes.installedPath ? [browserRes.installedPath] : [],
+        message: browserRes.message,
+      });
+      return;
+    }
+
+    const picked = await pickBeamngLuaFolder(customLuaDir, lang);
+    setLuaPicking(false);
+
+    if (picked.error) {
+      setLuaInstallResult({
+        ok: false,
+        installedPaths: [],
+        message: picked.error,
+      });
+      return;
+    }
+
+    if (picked.cancelled || !picked.path) return;
+
+    setSavedBeamngLuaFolder(picked.path);
+    setCustomLuaDir(picked.path);
+    setLuaInstalling(true);
+    const res = await installBeamngLuaExtension(BEAMNG_LUA_TELEMETRY_SCRIPT, lang, picked.path);
+    setLuaInstallResult(res);
+    setLuaInstalling(false);
+  };
+
+  const handleResetAutoLuaDir = async () => {
+    setSavedBeamngLuaFolder(null);
+    setCustomLuaDir(null);
+    setLuaInstalling(true);
+    const res = await installBeamngLuaExtension(BEAMNG_LUA_TELEMETRY_SCRIPT, lang, null);
     setLuaInstallResult(res);
     setLuaInstalling(false);
   };
@@ -370,12 +429,26 @@ export function SettingsPage({
             </span>
           </div>
 
-          {inDesktopApp && (
-            <div className="cockpit-well p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="cockpit-well p-4 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="space-y-1 min-w-0 flex-1">
-                <div className="text-xs font-semibold text-zinc-100">
-                  rls_telemetry_sender.lua
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-zinc-100">
+                    rls_telemetry_sender.lua
+                  </span>
+                  {customLuaDir && (
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-orange-500/15 border border-orange-500/40 text-orange-300">
+                      {en ? 'Custom folder' : 'Folder pilihan'}
+                    </span>
+                  )}
                 </div>
+
+                {customLuaDir && (
+                  <div className="text-[11px] font-mono text-zinc-300 break-all">
+                    Folder: {customLuaDir}
+                  </div>
+                )}
+
                 {luaInstallResult ? (
                   <>
                     <p
@@ -393,40 +466,88 @@ export function SettingsPage({
                       </ul>
                     )}
                   </>
-                ) : (
+                ) : inDesktopApp ? (
                   <p className="text-xs text-zinc-400">
-                    {en ? 'Syncing with BeamNG user folder...' : 'Menyinkronkan ke folder BeamNG...'}
+                    {en ? 'Checking BeamNG user folder...' : 'Mengecek folder BeamNG...'}
                   </p>
-                )}
-              </div>
+                ) : null}
 
-              <div className="flex items-center gap-2 flex-wrap shrink-0">
-                <button
-                  type="button"
-                  onClick={openBeamngLuaFolder}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-700 text-zinc-200 hover:border-zinc-500 cursor-pointer"
-                >
-                  <FolderOpen className="w-3.5 h-3.5" />
-                  {en ? 'Open Folder' : 'Buka Folder'}
-                </button>
-                <button
-                  type="button"
-                  disabled={luaInstalling}
-                  onClick={handleInstallLua}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded bg-emerald-500 text-[#101013] hover:bg-emerald-400 disabled:opacity-60 cursor-pointer"
-                >
-                  <HardDriveDownload className="w-3.5 h-3.5" />
-                  {luaInstalling
-                    ? en
-                      ? 'Syncing...'
-                      : 'Menyinkronkan...'
-                    : en
-                      ? 'Re-install Lua'
-                      : 'Pasang Ulang Lua'}
-                </button>
+                <p className="text-[11px] text-zinc-400 pt-0.5">
+                  {en
+                    ? 'Pick your BeamNG user folder (for example F:\\BeamNG.drive) or select lua\\vehicle\\extensions\\auto directly.'
+                    : 'Pilih folder data BeamNG kamu (misal F:\\BeamNG.drive) atau langsung pilih folder lua\\vehicle\\extensions\\auto.'}
+                </p>
               </div>
             </div>
-          )}
+
+            <div className="flex items-center gap-2 flex-wrap pt-1 border-t border-zinc-800/80">
+              <button
+                type="button"
+                disabled={luaPicking || luaInstalling}
+                onClick={handleChooseAndInstallLua}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded bg-emerald-500 text-[#101013] hover:bg-emerald-400 disabled:opacity-60 cursor-pointer"
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                {luaPicking
+                  ? en
+                    ? 'Choosing folder...'
+                    : 'Memilih folder...'
+                  : en
+                    ? 'Choose Folder & Install Lua'
+                    : 'Pilih Folder & Pasang Lua'}
+              </button>
+
+              {inDesktopApp ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={luaInstalling || luaPicking}
+                    onClick={handleInstallLua}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-700 text-zinc-200 hover:border-orange-500 disabled:opacity-60 cursor-pointer"
+                  >
+                    <HardDriveDownload className="w-3.5 h-3.5" />
+                    {luaInstalling
+                      ? en
+                        ? 'Syncing...'
+                        : 'Menyinkronkan...'
+                      : en
+                        ? 'Re-install'
+                        : 'Pasang Ulang'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openBeamngLuaFolder(customLuaDir)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-700 text-zinc-200 hover:border-zinc-500 cursor-pointer"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5" />
+                    {en ? 'Open Folder' : 'Buka Folder'}
+                  </button>
+
+                  {customLuaDir && (
+                    <button
+                      type="button"
+                      disabled={luaInstalling || luaPicking}
+                      onClick={handleResetAutoLuaDir}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer ml-auto"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      {en ? 'Reset to Auto' : 'Reset Auto'}
+                    </button>
+                  )}
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => downloadScript('lua')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-700 text-zinc-200 hover:border-orange-500 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download .lua
+                </button>
+              )}
+            </div>
+          </div>
 
           {/* Collapsible manual Lua / Python script area */}
           <div className="pt-1">

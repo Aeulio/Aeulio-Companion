@@ -36,10 +36,42 @@ export type MainTabId =
   | 'telemetry';
 
 export interface DragTimeMetrics {
-  quarterMileSec: number; // 1/4 mile / 402m ET (s)
-  trapSpeedKmh: number; // 1/4 mile trap speed (km/h)
-  zeroToHundredSec: number; // 0-100 km/h (s)
-  sixtyFtSec: number; // 60ft launch (s)
+  quarterMileSec: number; // 1/4 Mile ET (s)
+  trapSpeedKmh: number; // 1/4 Mile KM/H (trap speed)
+  sixtyFtSec: number; // 60 ft (s)
+  eighthMileSec?: number; // 1/8 Mile ET (s)
+  eighthSpeedKmh?: number; // 1/8 Mile KM/H
+  threeThirtyFtSec?: number; // 330 ft (s)
+  thousandFtSec?: number; // 1000 ft (s)
+  reactionTimeSec?: number; // R/T (s)
+  zeroToHundredSec: number; // Optional legacy 0-100 km/h (0 if unused)
+}
+
+export interface TrackBaselineMetrics {
+  bestLapSec: number;
+  topSpeedKmh: number;
+  peakLateralG: number;
+  notes: string;
+}
+
+export interface DriftBaselineMetrics {
+  bestScorePts: number;
+  peakAngleDeg: number;
+  entrySpeedKmh: number;
+  notes: string;
+}
+
+export interface RallyBaselineMetrics {
+  stageTimeSec: number;
+  avgSpeedKmh: number;
+  topJumpSpeedKmh: number;
+  notes: string;
+}
+
+export interface GoalBaselineData {
+  track?: TrackBaselineMetrics;
+  drift?: DriftBaselineMetrics;
+  rally?: RallyBaselineMetrics;
 }
 
 export interface DragRunRecord extends DragTimeMetrics {
