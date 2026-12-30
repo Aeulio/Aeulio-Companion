@@ -3,10 +3,13 @@ import {
   BuildGoalType,
   DrivetrainType,
   GearCount,
+  GoalTargetBands,
+  RangeBand,
   TransmissionType,
   TuningState,
   VehicleSetup,
 } from '../types/tuning';
+export type { GoalTargetBands, RangeBand };
 import { buildHeavyTruckRatios, scaleGearRatios } from '../utils/physics';
 
 export const ASPIRATION_OPTIONS: {
@@ -133,33 +136,6 @@ export const TRANSMISSION_TYPE_OPTIONS: {
 export const GEAR_COUNT_OPTIONS: GearCount[] = [
   2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 18,
 ];
-
-export interface RangeBand {
-  min: number;
-  max: number;
-  idealMin: number;
-  idealMax: number;
-}
-
-export interface GoalTargetBands {
-  springFront: RangeBand;
-  springRear: RangeBand;
-  bumpFront: RangeBand;
-  bumpRear: RangeBand;
-  reboundFront: RangeBand;
-  reboundRear: RangeBand;
-  heightFront: RangeBand;
-  heightRear: RangeBand;
-  tirePressureFront: RangeBand;
-  tirePressureRear: RangeBand;
-  camberFront: RangeBand;
-  camberRear: RangeBand;
-  casterFront: RangeBand;
-  toeAdjustFront: RangeBand;
-  toeAdjustRear: RangeBand;
-  brakeBiasFrontPct: RangeBand;
-  brakeForcePct: RangeBand;
-}
 
 export function getGoalTargetBands(
   goal: BuildGoalType,

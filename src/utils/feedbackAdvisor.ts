@@ -1,8 +1,14 @@
+import { getGoalTargetBands } from '../data/presets';
 import {
+  CustomOptimizationBands,
+  DragTimeMetrics,
+  GoalBaselineData,
+  OptimizationState,
   PartialTuningPatch,
   TuningState,
   VehicleSetup,
 } from '../types/tuning';
+import { buildGearTable } from './physics';
 
 export interface FeedbackChangePreview {
   label: string;
@@ -10,13 +16,21 @@ export interface FeedbackChangePreview {
   toText: string;
 }
 
+export interface AdvisorContext {
+  dragBaseline?: DragTimeMetrics;
+  goalBaseline?: GoalBaselineData;
+  optimizationRequested?: boolean;
+}
+
 export interface FeedbackRecommendation {
   id: string;
   query: string;
   matchedTopics: string[];
   reply: string;
+  crossCheckNotes?: string[];
   changes: FeedbackChangePreview[];
   patch?: PartialTuningPatch;
+  unlockOptimization?: OptimizationState;
   suggestedTab?: 'suspension' | 'alignment' | 'engine' | 'transmission' | 'drag_lab';
   createdAt: number;
 }
@@ -24,9 +38,9 @@ export interface FeedbackRecommendation {
 type FeedbackLang = 'en' | 'id';
 
 export const QUICK_FEEDBACK_PROMPTS = [
+  'Optimalin dong, mau ngejar 8.5 detik',
   'Mobil terlalu limbung, mau lebih satset pas belok',
   'Ban gampang selip pas launch / start',
-  'Suspensi kerasa keras banget & mental-mental',
   'Turbo lag parah, mau lebih responsif',
 ];
 
@@ -35,68 +49,68 @@ export function getQuickFeedbackPrompts(goal: VehicleSetup['goal'], lang: Feedba
     switch (goal) {
       case 'track':
         return [
+          'Optimize for faster cornering & lap time',
           'Too much body roll in corners',
           'Brakes lock up on late braking',
-          'Rear steps out on corner exit',
         ];
       case 'rally':
         return [
+          'Optimize for bumpy gravel stages',
           'Suspension feels harsh and bouncy',
           'Too low, bottoms out on rocks',
-          'Rear feels loose on gravel',
         ];
       case 'drift':
         return [
+          'Optimize for smooth drift angle',
           'Hard to kick the rear out',
           'Turbo lag feels slow',
-          'Front lacks bite on transitions',
         ];
       case 'daily_cargo':
         return [
+          'Optimize for heavy cargo hauling',
           'Struggles uphill with cargo',
           'Rear sags and sways when loaded',
-          'RPM too high cruising on highway',
         ];
       case 'drag':
       default:
         return [
+          'Optimize for an 8.5s 1/4 mile',
           'Wheelspin on launch',
           'Turbo lag feels slow',
-          'Too much body roll in corners',
         ];
     }
   }
   switch (goal) {
     case 'track':
       return [
+        'Optimalin setup buat lap time lebih kenceng',
         'Mobil terlalu limbung, mau lebih satset pas belok',
         'Rem gampang ngunci pas late braking',
-        'Pantat nyapu pas keluar tikungan cepat',
       ];
     case 'rally':
       return [
+        'Optimalin setup buat stage gravel & loncatan',
         'Suspensi kerasa keras banget & mental-mental',
         'Mobil terlalu ceper, sering mentok batu',
-        'Pantat liar pas keluar tikungan tanah',
       ];
     case 'drift':
       return [
+        'Optimalin setup buat sudut drift stabil',
         'Pantat kurang bebas pas mau masuk drift',
         'Turbo lag parah, mau lebih responsif',
-        'Depan kurang gigit pas belok / transisi',
       ];
     case 'daily_cargo':
       return [
+        'Optimalin setup buat nanjak bawa kargo berat',
         'Gigi 1 berat banget pas start nanjak bawa kargo',
         'Belakang ambles & limbung bawa muatan',
-        'RPM tol terlalu tinggi & boros',
       ];
     case 'drag':
     default:
       return [
+        'Optimalin dong, mau ngejar 8.5 detik',
         'Ban gampang selip pas launch / start',
         'Turbo lag parah, mau lebih responsif',
-        'Mobil terlalu limbung, mau lebih satset pas belok',
       ];
   }
 }
@@ -116,32 +130,140 @@ function roundTo(val: number, step: number): number {
   return Math.round(val / step) * step;
 }
 
+function extractTargetQuarterMileSec(q: string): number | undefined {
+  // Ignore 60ft / 330ft / 1000ft references so we don't confuse 1.318s 60ft with 1/4 mile ET
+  const cleaned = q
+    .replace(/\b(60|330|1000)\s*ft\b/gi, ' ')
+    .replace(/\b0\s*-\s*100\b/gi, ' ');
+
+  const unitPattern = /(\d{1,2}(?:\.\d{1,3})?)\s*(?:s|sec|secs|second|seconds|detik|dtk)\b/gi;
+  let match: RegExpExecArray | null;
+  while ((match = unitPattern.exec(cleaned)) !== null) {
+    const n = Number(match[1]);
+    if (Number.isFinite(n) && n >= 4.0 && n <= 25.0) {
+      return Number(n.toFixed(3));
+    }
+  }
+
+  const intentNumber = /(?:ngejar|kejar|target|tembus|break|run|ke)\s+(\d{1,2}(?:\.\d{1,3})?)\b/gi;
+  while ((match = intentNumber.exec(cleaned)) !== null) {
+    const n = Number(match[1]);
+    if (Number.isFinite(n) && n >= 4.0 && n <= 25.0) {
+      return Number(n.toFixed(3));
+    }
+  }
+  return undefined;
+}
+
+function extractTargetSpeedKmh(q: string): number | undefined {
+  const m = /(\d{3}(?:\.\d+)?)\s*(?:km\/h|kmh|kph)\b/i.exec(q);
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  if (Number.isFinite(n) && n >= 120 && n <= 550) {
+    return Math.round(n);
+  }
+  return undefined;
+}
+
+function buildCustomBandsForTune(
+  setup: VehicleSetup,
+  targetTune: TuningState
+): CustomOptimizationBands {
+  const base = getGoalTargetBands(setup.goal, setup.drivetrain);
+  const { suspension: sus, alignment: aln, engine: eng, differentials: diff } = targetTune;
+  const isDiesel = setup.aspiration === 'diesel';
+  const isBoosted =
+    setup.aspiration === 'turbo' ||
+    setup.aspiration === 'supercharged' ||
+    (isDiesel && setup.dieselHasTurbo !== false);
+
+  const springBand = (val: number, min: number, max: number) => ({
+    idealMin: roundTo(clamp(val * 0.9, min, max), 1000),
+    idealMax: roundTo(clamp(val * 1.1, min, max), 1000),
+  });
+  const dampBand = (val: number, min: number, max: number) => ({
+    idealMin: roundTo(clamp(val * 0.88, min, max), 100),
+    idealMax: roundTo(clamp(val * 1.12, min, max), 100),
+  });
+  const symBand = (val: number, halfSpan: number, min: number, max: number, digits = 2) => ({
+    idealMin: Number(clamp(val - halfSpan, min, max).toFixed(digits)),
+    idealMax: Number(clamp(val + halfSpan, min, max).toFixed(digits)),
+  });
+
+  const custom: CustomOptimizationBands = {
+    springFront: springBand(sus.springFront, base.springFront.min, base.springFront.max),
+    springRear: springBand(sus.springRear, base.springRear.min, base.springRear.max),
+    bumpFront: dampBand(sus.bumpFront, base.bumpFront.min, base.bumpFront.max),
+    bumpRear: dampBand(sus.bumpRear, base.bumpRear.min, base.bumpRear.max),
+    reboundFront: dampBand(sus.reboundFront, base.reboundFront.min, base.reboundFront.max),
+    reboundRear: dampBand(sus.reboundRear, base.reboundRear.min, base.reboundRear.max),
+    heightFront: symBand(sus.heightFront, 0.02, base.heightFront.min, base.heightFront.max, 3),
+    heightRear: symBand(sus.heightRear, 0.02, base.heightRear.min, base.heightRear.max, 3),
+    tirePressureFront: symBand(sus.tirePressureFront, 1.5, base.tirePressureFront.min, base.tirePressureFront.max, 1),
+    tirePressureRear: symBand(sus.tirePressureRear, 1.5, base.tirePressureRear.min, base.tirePressureRear.max, 1),
+    camberFront: symBand(aln.camberFront, 0.4, base.camberFront.min, base.camberFront.max, 2),
+    camberRear: symBand(aln.camberRear, 0.4, base.camberRear.min, base.camberRear.max, 2),
+    casterFront: symBand(aln.upperCasterFront, 0.8, base.casterFront.min, base.casterFront.max, 2),
+    toeAdjustFront: symBand(aln.toeAdjustFront, 0.15, base.toeAdjustFront.min, base.toeAdjustFront.max, 2),
+    toeAdjustRear: symBand(aln.toeAdjustRear, 0.15, base.toeAdjustRear.min, base.toeAdjustRear.max, 2),
+    brakeBiasFrontPct: symBand(aln.brakeBiasFrontPct, 4, base.brakeBiasFrontPct.min, base.brakeBiasFrontPct.max, 0),
+    brakeForcePct: symBand(aln.brakeForcePct, 6, base.brakeForcePct.min, base.brakeForcePct.max, 0),
+  };
+
+  if (setup.aspiration !== 'ev') {
+    custom.targetAfr = isDiesel
+      ? symBand(eng.targetAfr, 1.2, 13, 24, 1)
+      : isBoosted
+        ? symBand(eng.targetAfr, 0.35, 9.5, 15.5, 2)
+        : symBand(eng.targetAfr, 0.35, 9.5, 15.5, 2);
+    custom.ignitionTimingDeg = symBand(eng.ignitionTimingDeg, 2.5, -5, 40, 1);
+  }
+
+  if (diff.hasRaceDiff) {
+    if (setup.drivetrain === 'awd' || setup.drivetrain === '4wd') {
+      custom.centerTorqueSplitPct = symBand(diff.centerTorqueSplitPct, 6, 0, 100, 0);
+      custom.centerPowerLockPct = symBand(diff.centerPowerLockPct, 10, 0, 100, 0);
+    }
+    if (setup.drivetrain !== 'fwd') {
+      custom.rearPowerLockPct = symBand(diff.rearPowerLockPct, 10, 0, 100, 0);
+    }
+  }
+
+  return custom;
+}
+
 /**
- * Offline handling-feedback parser supporting both English and Bahasa Indonesia queries.
+ * Offline handling-feedback & cross-checked target optimizer supporting both English and Bahasa Indonesia queries.
  */
 export function analyzeUserFeedback(
   rawQuery: string,
   setup: VehicleSetup,
   tune: TuningState,
-  lang: FeedbackLang = 'id'
+  lang: FeedbackLang = 'id',
+  context?: AdvisorContext
 ): FeedbackRecommendation {
   const en = lang === 'en';
   const query = rawQuery.trim();
-  const q = query.toLowerCase();
-  const { suspension: sus, alignment: aln, engine: eng, transmission: tr } = tune;
+  const q = query.toLowerCase().replace(/(\d+),(\d+)/g, '$1.$2');
+  const { suspension: sus, alignment: aln, differentials: diff, engine: eng, transmission: tr } = tune;
 
   const isBoosted =
     setup.aspiration === 'turbo' ||
     setup.aspiration === 'supercharged' ||
     (setup.aspiration === 'diesel' && setup.dieselHasTurbo !== false);
+  const isEv = setup.aspiration === 'ev';
+  const isDiesel = setup.aspiration === 'diesel';
+  const isAllWheel = setup.drivetrain === 'awd' || setup.drivetrain === '4wd';
 
   const nextSus: Partial<TuningState['suspension']> = {};
   const nextAln: Partial<TuningState['alignment']> = {};
+  const nextDiff: Partial<TuningState['differentials']> = {};
   const nextEng: Partial<TuningState['engine']> = {};
   const nextTr: Partial<TuningState['transmission']> = {};
   const changes: FeedbackChangePreview[] = [];
   const matchedTopics: string[] = [];
   const replyParts: string[] = [];
+  const crossCheckNotes: string[] = [];
   let suggestedTab: FeedbackRecommendation['suggestedTab'] = 'suspension';
 
   const setSus = (
@@ -178,8 +300,24 @@ export function analyzeUserFeedback(
     });
   };
 
+  const setDiff = (
+    key: 'centerTorqueSplitPct' | 'centerPowerLockPct' | 'rearPowerLockPct' | 'rearPreloadNm',
+    val: number,
+    label: string,
+    unit: string
+  ) => {
+    if (nextDiff[key] !== undefined) return;
+    if (Math.abs(val - diff[key]) < 1) return;
+    nextDiff[key] = val;
+    changes.push({
+      label,
+      fromText: `${fmt(diff[key], 0, lang)}${unit}`,
+      toText: `${fmt(val, 0, lang)}${unit}`,
+    });
+  };
+
   const setEng = (
-    key: 'targetAfr' | 'ignitionTimingDeg' | 'maxAntiLagPower' | 'decelExtraFuelPct' | 'decelSparkRetard' | 'afterfireInstantAmt' | 'boostCutBar',
+    key: 'targetAfr' | 'ignitionTimingDeg' | 'maxAntiLagPower' | 'decelExtraFuelPct' | 'decelSparkRetard' | 'afterfireInstantAmt' | 'boostCutBar' | 'wastegatePsi',
     val: number,
     label: string,
     unit: string,
@@ -194,6 +332,301 @@ export function analyzeUserFeedback(
       toText: `${fmt(val, decimals, lang)}${unit}`,
     });
   };
+
+  const targetQuarterMileSec = extractTargetQuarterMileSec(q);
+  const targetSpeedKmh = extractTargetSpeedKmh(q);
+  const hasOptimizationIntent =
+    /optimal|optimiz|rekomendasi|recommend|saran\s*setup|racik|setting(an)?\s*(terbaik|optimal|pas)|target|ngejar|kejar|tembus|break\s+\d|turun(in|kan)?\s*ke/.test(
+      q
+    ) ||
+    targetQuarterMileSec !== undefined ||
+    targetSpeedKmh !== undefined;
+
+  // 0. FULL MULTI-TAB GOAL & TARGET OPTIMIZER (cross-checks baseline + all 4 modules)
+  if (hasOptimizationIntent) {
+    const targetEt = targetQuarterMileSec;
+    const isAggressiveDrag =
+      (setup.goal === 'drag' || targetEt !== undefined) &&
+      (targetEt !== undefined ? targetEt <= 9.2 : true);
+
+    matchedTopics.push(
+      targetEt !== undefined
+        ? en
+          ? `Target ${targetEt.toFixed(2)}s 1/4 Mile`
+          : `Target 1/4 Mile ${targetEt.toFixed(2)} detik`
+        : targetSpeedKmh !== undefined
+          ? en
+            ? `Target ${targetSpeedKmh} km/h`
+            : `Target ${targetSpeedKmh} km/h`
+          : en
+            ? 'Full Setup Optimization'
+            : 'Optimasi Setup Lengkap'
+    );
+
+    const dragBase = context?.dragBaseline;
+    const currentEt = dragBase?.quarterMileSec ?? 0;
+    const currentTrap = dragBase?.trapSpeedKmh ?? 0;
+    const currentSixty = dragBase?.sixtyFtSec ?? 0;
+    const gearTable = buildGearTable(tr);
+    const topGearRow = gearTable[gearTable.length - 1];
+    const topGearMaxSpeed = topGearRow?.maxSpeedKmh ?? 0;
+
+    let neededTrapKmh = targetSpeedKmh ?? 0;
+    if (targetEt !== undefined) {
+      neededTrapKmh = Math.round(clamp(258 * Math.pow(8.5 / targetEt, 0.34), 140, 420));
+    }
+
+    if (targetEt !== undefined) {
+      const targetSixtyEst =
+        setup.drivetrain === 'awd' || setup.drivetrain === '4wd'
+          ? targetEt <= 8.6
+            ? 1.24
+            : 1.32
+          : setup.drivetrain === 'rwd'
+            ? targetEt <= 8.6
+              ? 1.26
+              : 1.36
+            : 1.58;
+
+      if (currentEt > 0) {
+        const deltaEt = Number((currentEt - targetEt).toFixed(3));
+        if (deltaEt > 0) {
+          crossCheckNotes.push(
+            en
+              ? `Timeslip cross-check: currently ${currentEt.toFixed(3)}s${currentTrap > 0 ? ` at ${currentTrap.toFixed(1)} km/h` : ''}, target ${targetEt.toFixed(3)}s (need ${deltaEt.toFixed(3)}s gain). Estimated trap needed is ~${neededTrapKmh} km/h with ~${targetSixtyEst.toFixed(2)}s 60ft.`
+              : `Crosscheck timeslip: catatan awal ${currentEt.toFixed(3)}s${currentTrap > 0 ? ` (${currentTrap.toFixed(1)} km/h)` : ''}, target ${targetEt.toFixed(3)}s (perlu pangkas ${deltaEt.toFixed(3)} detik). Estimasi trap speed butuh ~${neededTrapKmh} km/h dan 60ft ~${targetSixtyEst.toFixed(2)}s.`
+          );
+          if (currentSixty > 0 && currentSixty > targetSixtyEst + 0.06) {
+            crossCheckNotes.push(
+              en
+                ? `60ft check: your ${currentSixty.toFixed(3)}s launch leaves time on the table vs ~${targetSixtyEst.toFixed(2)}s target, so front rebound & tire PSI are tuned for weight transfer.`
+                : `Cek 60ft: start ${currentSixty.toFixed(3)}s masih bisa dikejar ke ~${targetSixtyEst.toFixed(2)}s lewat tekanan ban, camber lurus, dan rebound depan.`
+            );
+          }
+          if (deltaEt > 1.2) {
+            crossCheckNotes.push(
+              en
+                ? `Honest reality check: cutting ${deltaEt.toFixed(2)}s takes more than slider tuning alone. Pair this tune with higher boost/power, slicks, or weight reduction parts in BeamNG.`
+                : `Catatan jujur: pangkas ${deltaEt.toFixed(2)} detik biasanya tidak cukup dari geser slider saja, perlu juga upgrade power/boost, ban slick, atau diet bobot di part BeamNG.`
+            );
+          }
+        } else {
+          crossCheckNotes.push(
+            en
+              ? `Timeslip cross-check: your ${currentEt.toFixed(3)}s run already beats ${targetEt.toFixed(3)}s. Tuning for consistency, cleaner traction, and safe engine headroom.`
+              : `Crosscheck timeslip: catatan ${currentEt.toFixed(3)}s kamu sudah lebih cepat dari target ${targetEt.toFixed(3)}s. Racikan difokuskan ke konsistensi start dan keamanan mesin.`
+          );
+        }
+      } else {
+        crossCheckNotes.push(
+          en
+            ? `Your baseline timeslip is still 0, so recommendations are calculated from your current sliders across all 4 tabs. Enter your real 1/4 mile slip in Drag Lab anytime for an exact gap check.`
+            : `Catatan timeslip awal masih 0, jadi racikan dihitung langsung dari posisi slider kamu saat ini di 4 tab. Kalau sudah ada data run di BeamNG, isi di Drag Lab biar crosscheck makin presisi.`
+        );
+      }
+    } else if (setup.goal === 'track' && context?.goalBaseline?.track?.bestLapSec) {
+      const tb = context.goalBaseline.track;
+      crossCheckNotes.push(
+        en
+          ? `Track cross-check: using your ${tb.bestLapSec.toFixed(2)}s lap benchmark${tb.topSpeedKmh > 0 ? ` (${tb.topSpeedKmh} km/h straight)` : ''} to balance mid-corner grip and braking.`
+          : `Crosscheck Track: memakai patokan lap ${tb.bestLapSec.toFixed(2)} detik${tb.topSpeedKmh > 0 ? ` (top speed ${tb.topSpeedKmh} km/h)` : ''} untuk menyeimbangkan grip tikungan dan rem.`
+      );
+    } else if (setup.goal === 'drift' && context?.goalBaseline?.drift?.bestScorePts) {
+      const db = context.goalBaseline.drift;
+      crossCheckNotes.push(
+        en
+          ? `Drift cross-check: tuning around your ${db.bestScorePts.toLocaleString('en-US')} pt benchmark and ${db.peakAngleDeg || 45} deg target slip angle.`
+          : `Crosscheck Drift: menyesuaikan sudut dan kontrol selip dari patokan skor ${db.bestScorePts.toLocaleString('id-ID')} poin.`
+      );
+    } else if (setup.goal === 'rally' && context?.goalBaseline?.rally?.stageTimeSec) {
+      const rb = context.goalBaseline.rally;
+      crossCheckNotes.push(
+        en
+          ? `Rally cross-check: tuning travel and damping around your ${rb.stageTimeSec.toFixed(1)}s stage baseline.`
+          : `Crosscheck Rally: menyesuaikan travel suspensi dan redaman dari patokan stage ${rb.stageTimeSec.toFixed(1)} detik.`
+      );
+    } else {
+      crossCheckNotes.push(
+        en
+          ? `Cross-checked your current sliders across Suspension, Alignment/Brakes, Engine/RLS, and Transmission for ${setup.drivetrain.toUpperCase()} ${setup.goal}.`
+          : `Crosscheck dilakukan langsung ke angka mobil kamu saat ini di tab Suspensi, Alignment & Rem, Mesin & RLS, serta Transmisi untuk ${setup.drivetrain.toUpperCase()} (${setup.goal}).`
+      );
+    }
+
+    // Module 1: Suspension & Tires (relative to user's actual sliders + car drivetrain/goal)
+    const goalBands = getGoalTargetBands(setup.goal, setup.drivetrain);
+    if (setup.goal === 'drag' || targetEt !== undefined) {
+      const targetSf = clamp(roundTo(Math.max(sus.springFront * 0.94, goalBands.springFront.idealMin + 4000), 1000), goalBands.springFront.min, goalBands.springFront.max);
+      const targetSr = clamp(roundTo(Math.max(sus.springRear * 1.06, Math.round(targetSf * 1.28), goalBands.springRear.idealMin + 6000), 1000), goalBands.springRear.min, goalBands.springRear.max);
+      const targetRf = clamp(roundTo(Math.min(sus.reboundFront, isAggressiveDrag ? 4600 : 5400), 100), goalBands.reboundFront.min, goalBands.reboundFront.max);
+      const targetRr = clamp(roundTo(Math.max(sus.reboundRear, isAggressiveDrag ? 9600 : 8600), 100), goalBands.reboundRear.min, goalBands.reboundRear.max);
+
+      setSus('springFront', targetSf, en ? 'Front Springs' : 'Spring Depan', 'N/m');
+      setSus('springRear', targetSr, en ? 'Rear Springs' : 'Spring Belakang', 'N/m');
+      setSus('reboundFront', targetRf, en ? 'Front Rebound' : 'Rebound Depan', 'N/m/s');
+      setSus('reboundRear', targetRr, en ? 'Rear Rebound' : 'Rebound Belakang', 'N/m/s');
+
+      if (setup.drivetrain === 'awd') {
+        const pf = isAggressiveDrag && (targetEt ?? 9) <= 8.8 ? 22.0 : 23.0;
+        const pr = isAggressiveDrag && (targetEt ?? 9) <= 8.8 ? 19.5 : 20.5;
+        setSus('tirePressureFront', pf, en ? 'Front Tire Pressure' : 'Tekanan Ban Depan', 'PSI', 1);
+        setSus('tirePressureRear', pr, en ? 'Rear Tire Pressure' : 'Tekanan Ban Belakang', 'PSI', 1);
+      } else if (setup.drivetrain === '4wd') {
+        setSus('tirePressureFront', 21.5, en ? 'Front Tire Pressure' : 'Tekanan Ban Depan', 'PSI', 1);
+        setSus('tirePressureRear', 19.5, en ? 'Rear Tire Pressure' : 'Tekanan Ban Belakang', 'PSI', 1);
+      } else if (setup.drivetrain === 'rwd') {
+        setSus('tirePressureFront', 33.0, en ? 'Front Tire Pressure' : 'Tekanan Ban Depan', 'PSI', 1);
+        setSus('tirePressureRear', isAggressiveDrag ? 15.5 : 17.0, en ? 'Rear Tire Pressure' : 'Tekanan Ban Belakang', 'PSI', 1);
+      } else {
+        setSus('tirePressureFront', isAggressiveDrag ? 17.0 : 18.5, en ? 'Front Tire Pressure' : 'Tekanan Ban Depan', 'PSI', 1);
+        setSus('tirePressureRear', 33.0, en ? 'Rear Tire Pressure' : 'Tekanan Ban Belakang', 'PSI', 1);
+      }
+    } else {
+      const targetMid = (b: { idealMin: number; idealMax: number }, cur: number, step: number, digits = 0) => {
+        if (cur >= b.idealMin && cur <= b.idealMax) return cur;
+        const mid = (b.idealMin + b.idealMax) / 2;
+        return Number((step > 0 ? roundTo(mid, step) : mid).toFixed(digits));
+      };
+      setSus('springFront', targetMid(goalBands.springFront, sus.springFront, 1000), en ? 'Front Springs' : 'Spring Depan', 'N/m');
+      setSus('springRear', targetMid(goalBands.springRear, sus.springRear, 1000), en ? 'Rear Springs' : 'Spring Belakang', 'N/m');
+      setSus('bumpFront', targetMid(goalBands.bumpFront, sus.bumpFront, 100), en ? 'Front Bump' : 'Bump Depan', 'N/m/s');
+      setSus('reboundFront', targetMid(goalBands.reboundFront, sus.reboundFront, 100), en ? 'Front Rebound' : 'Rebound Depan', 'N/m/s');
+      setSus('tirePressureFront', targetMid(goalBands.tirePressureFront, sus.tirePressureFront, 0.5, 1), en ? 'Front Tire Pressure' : 'Tekanan Ban Depan', 'PSI', 1);
+      setSus('tirePressureRear', targetMid(goalBands.tirePressureRear, sus.tirePressureRear, 0.5, 1), en ? 'Rear Tire Pressure' : 'Tekanan Ban Belakang', 'PSI', 1);
+    }
+
+    // Module 2: Alignment & Brakes
+    if (setup.goal === 'drag' || targetEt !== undefined) {
+      setAln('camberFront', -0.2, en ? 'Front Camber' : 'Camber Depan', '%', 2);
+      setAln('camberRear', -0.15, en ? 'Rear Camber' : 'Camber Belakang', '%', 2);
+      setAln('toeAdjustFront', 0.0, en ? 'Front Toe' : 'Toe Depan', '%', 2);
+      setAln('toeAdjustRear', 0.1, en ? 'Rear Toe' : 'Toe Belakang', '%', 2);
+      setAln('brakeBiasFrontPct', 68, 'Front/Rear Brake Bias', '%', 0);
+      setAln('brakeForcePct', clamp(aln.brakeForcePct > 112 ? 105 : Math.max(aln.brakeForcePct, 98), 90, 112), 'Brake Force', '%', 0);
+    } else {
+      const cfTarget = Number(((goalBands.camberFront.idealMin + goalBands.camberFront.idealMax) / 2).toFixed(2));
+      const crTarget = Number(((goalBands.camberRear.idealMin + goalBands.camberRear.idealMax) / 2).toFixed(2));
+      const tfTarget = Number(((goalBands.toeAdjustFront.idealMin + goalBands.toeAdjustFront.idealMax) / 2).toFixed(2));
+      const trTarget = Number(((goalBands.toeAdjustRear.idealMin + goalBands.toeAdjustRear.idealMax) / 2).toFixed(2));
+      setAln('camberFront', cfTarget, en ? 'Front Camber' : 'Camber Depan', '%', 2);
+      setAln('camberRear', crTarget, en ? 'Rear Camber' : 'Camber Belakang', '%', 2);
+      setAln('toeAdjustFront', tfTarget, en ? 'Front Toe' : 'Toe Depan', '%', 2);
+      setAln('toeAdjustRear', trTarget, en ? 'Rear Toe' : 'Toe Belakang', '%', 2);
+      setAln('brakeBiasFrontPct', Math.round((goalBands.brakeBiasFrontPct.idealMin + goalBands.brakeBiasFrontPct.idealMax) / 2), 'Front/Rear Brake Bias', '%', 0);
+    }
+
+    // Module 3: Engine & RLS
+    if (!isEv) {
+      if (isBoosted) {
+        const targetAfrVal = isDiesel ? 17.0 : isAggressiveDrag ? 11.3 : 11.6;
+        setEng('targetAfr', targetAfrVal, 'Target AFR / Mixture', ' AFR', 2);
+        const targetTiming = isDiesel ? 14.5 : isAggressiveDrag ? 16.5 : 16.0;
+        setEng('ignitionTimingDeg', targetTiming, 'Ignition Timing', '°', 1);
+
+        const curPeakBoost = eng.boostByGear.length > 0 ? Math.max(...eng.boostByGear) : 1.5;
+        const boostBump =
+          targetEt !== undefined && currentEt > 0 && currentEt > targetEt
+            ? clamp((currentEt - targetEt) * 0.35, 0.15, 0.45)
+            : isAggressiveDrag
+              ? 0.25
+              : 0.12;
+        const newPeakBoost = Number(clamp(curPeakBoost + boostBump, 0.8, 3.2).toFixed(2));
+        if (Math.abs(newPeakBoost - curPeakBoost) >= 0.05) {
+          const updatedGears = eng.boostByGear.map((_, idx) => {
+            if (idx === 0) return Number((newPeakBoost * (isAllWheel ? 0.86 : 0.68)).toFixed(2));
+            if (idx === 1) return Number((newPeakBoost * (isAllWheel ? 0.95 : 0.85)).toFixed(2));
+            return newPeakBoost;
+          });
+          nextEng.boostByGear = updatedGears;
+          nextEng.boostOverride = true;
+          changes.push({
+            label: en ? 'Peak Boost-by-Gear' : 'Boost-by-Gear (Puncak)',
+            fromText: `${curPeakBoost.toFixed(2)} Bar`,
+            toText: `${newPeakBoost.toFixed(2)} Bar`,
+          });
+        }
+        const activePeak = nextEng.boostByGear ? Math.max(...nextEng.boostByGear) : curPeakBoost;
+        const safeCut = Number(clamp(activePeak + 0.4, 0.5, 4.4).toFixed(2));
+        if (eng.boostCutBar < activePeak + 0.25) {
+          setEng('boostCutBar', safeCut, 'Boost Cut Limit', ' Bar', 2);
+        }
+        const neededWgPsi = Number(clamp(activePeak * 14.5038 * 0.92, 6, 55).toFixed(1));
+        if (eng.wastegatePsi < neededWgPsi - 1.5) {
+          setEng('wastegatePsi', neededWgPsi, 'Wastegate Pressure', ' PSI', 1);
+        }
+        if (setup.goal === 'drag' || targetEt !== undefined) {
+          setEng('maxAntiLagPower', clamp(Math.max(eng.maxAntiLagPower, 0.78), 0.55, 0.9), 'Max Anti-lag Power', '', 2);
+        } else if (setup.goal === 'rally') {
+          setEng('maxAntiLagPower', clamp(Math.max(eng.maxAntiLagPower, 0.6), 0.45, 0.8), 'Max Anti-lag Power', '', 2);
+        }
+      } else {
+        setEng('targetAfr', isDiesel ? 17.5 : 12.8, 'Target AFR / Mixture', ' AFR', 2);
+        setEng('ignitionTimingDeg', isDiesel ? 14.0 : 27.0, 'Ignition Timing', '°', 1);
+      }
+    }
+
+    // Module 4: Transmission & Differentials
+    if (neededTrapKmh > 0 && topGearMaxSpeed > 0) {
+      const idealTopSpeed = Math.round(neededTrapKmh * 1.12);
+      if (topGearMaxSpeed < neededTrapKmh * 1.06) {
+        const tallerFd = Number(clamp(tr.finalDrive * (topGearMaxSpeed / idealTopSpeed), 1.8, 6.8).toFixed(2));
+        if (Math.abs(tallerFd - tr.finalDrive) >= 0.05) {
+          nextTr.finalDrive = tallerFd;
+          changes.push({
+            label: en ? 'Final Drive (More Headroom)' : 'Final Drive (Napas Top Gear)',
+            fromText: tr.finalDrive.toFixed(2),
+            toText: tallerFd.toFixed(2),
+          });
+          crossCheckNotes.push(
+            en
+              ? `Gearing cross-check: top gear was topping out at ${topGearMaxSpeed.toFixed(0)} km/h vs ~${neededTrapKmh} km/h needed trap speed, so final drive was lengthened to ${tallerFd.toFixed(2)}.`
+              : `Crosscheck transmisi: gigi atas mentok di ${topGearMaxSpeed.toFixed(0)} km/h sementara target trap butuh ~${neededTrapKmh} km/h, jadi final drive dipanjangkan ke ${tallerFd.toFixed(2)}.`
+          );
+        }
+      } else if (topGearMaxSpeed > neededTrapKmh * 1.48 && (setup.goal === 'drag' || targetEt !== undefined)) {
+        const shorterFd = Number(clamp(tr.finalDrive * Math.min(1.16, topGearMaxSpeed / (neededTrapKmh * 1.24)), 2.2, 6.8).toFixed(2));
+        if (Math.abs(shorterFd - tr.finalDrive) >= 0.05) {
+          nextTr.finalDrive = shorterFd;
+          changes.push({
+            label: en ? 'Final Drive (Faster Launch Accel)' : 'Final Drive (Akselerasi Lebih Rapat)',
+            fromText: tr.finalDrive.toFixed(2),
+            toText: shorterFd.toFixed(2),
+          });
+          crossCheckNotes.push(
+            en
+              ? `Gearing cross-check: current top gear stretches to ${topGearMaxSpeed.toFixed(0)} km/h, well beyond ~${neededTrapKmh} km/h trap speed, so final drive was shortened to ${shorterFd.toFixed(2)} for stronger acceleration.`
+              : `Crosscheck transmisi: gigi atas terlalu panjang (${topGearMaxSpeed.toFixed(0)} km/h vs target trap ~${neededTrapKmh} km/h), jadi final drive dipendekkan ke ${shorterFd.toFixed(2)} biar akselerasi makin galak.`
+          );
+        }
+      } else {
+        crossCheckNotes.push(
+          en
+            ? `Gearing cross-check: current ${topGearMaxSpeed.toFixed(0)} km/h top gear headroom clears ~${neededTrapKmh} km/h trap speed cleanly.`
+            : `Crosscheck transmisi: top speed gigi atas (${topGearMaxSpeed.toFixed(0)} km/h) sudah aman melewati target trap ~${neededTrapKmh} km/h.`
+        );
+      }
+    }
+
+    if (diff.hasRaceDiff) {
+      if (isAllWheel) {
+        const targetSplit = setup.goal === 'drift' ? 80 : setup.goal === 'rally' ? 55 : 62;
+        const targetCenterLock = setup.goal === 'drag' || targetEt !== undefined ? 55 : setup.goal === 'rally' ? 40 : 30;
+        setDiff('centerTorqueSplitPct', targetSplit, 'Center Base Torque Split', '%');
+        setDiff('centerPowerLockPct', targetCenterLock, 'Center Power Lock Rate', '%');
+      }
+      if (setup.drivetrain !== 'fwd') {
+        const targetRearLock = setup.goal === 'drift' ? 85 : setup.goal === 'drag' || targetEt !== undefined ? 65 : 40;
+        setDiff('rearPowerLockPct', targetRearLock, 'Rear Power Lock Rate', '%');
+      }
+    }
+
+    suggestedTab = setup.goal === 'drag' ? 'drag_lab' : 'suspension';
+    replyParts.push(
+      en
+        ? `I cross-checked your current ${setup.carName} numbers and put together a full multi-tab tune across Suspension, Alignment & Brakes, Engine/RLS, and Transmission & Diffs. Recommended slider zones are now unlocked on every tab.`
+        : `Aku sudah crosscheck data ${setup.carName} kamu dan meracik setelan lintas 4 tab (Suspensi & Ban, Alignment & Rem, Mesin & RLS, sampai Transmisi & Diff). Rentang rekomendasi per slider di tiap tab sekarang juga aktif buat mobil ini.`
+    );
+  }
 
   // 1. BODY ROLL / LIMBUNG / SAGS
   if (/limbung|goyang|miring|ayun|ngelo?yor|body\s*roll|empuk|lemas|ambles|sway|sag|roll/.test(q)) {
@@ -276,8 +709,8 @@ export function analyzeUserFeedback(
     setSus('bumpRear', br, en ? 'Rear Bump' : 'Bump Belakang', 'N/m/s');
     replyParts.push(
       en
-        ? 'Softened springs and bump damping by ~16–18% so the tires stay planted over rough patches instead of skipping.'
-        : 'Spring dan bump damping dilunakkan sekitar 16–18% supaya ban tetap menempel di jalan tidak rata.'
+        ? 'Softened springs and bump damping by ~16% to 18% so the tires stay planted over rough patches instead of skipping.'
+        : 'Spring dan bump damping dilunakkan sekitar 16% sampai 18% supaya ban tetap menempel di jalan tidak rata.'
     );
   }
 
@@ -348,7 +781,7 @@ export function analyzeUserFeedback(
       if (setup.drivetrain !== 'rwd') {
         setSus('tirePressureFront', Number(clamp(sus.tirePressureFront - 2.0, 22, 28.5).toFixed(1)), en ? 'Front Tire Pressure' : 'Tekanan Ban Depan', 'PSI', 1);
       }
-      if (isBoosted && eng.boostByGear.length > 0) {
+      if (isBoosted && eng.boostByGear.length > 0 && !nextEng.boostByGear) {
         const tamed = eng.boostByGear.map((b, i) => (i === 0 ? Number(clamp(b * 0.82, 0.4, 3.2).toFixed(2)) : b));
         nextEng.boostByGear = tamed;
         changes.push({
@@ -404,7 +837,7 @@ export function analyzeUserFeedback(
   }
 
   // 8. TURBO LAG
-  if (/lag|loyo|jambak|ngos|lemot|lambat\s*naik|boost|turbo|tenaga|spool/.test(q) && isBoosted) {
+  if (/lag|loyo|jambak|ngos|lemot|lambat\s*naik|boost|turbo|tenaga|spool/.test(q) && isBoosted && !hasOptimizationIntent) {
     matchedTopics.push(en ? 'Turbo Response' : 'Respon Turbo & Boost');
     suggestedTab = 'engine';
     const nextAl = Number(clamp(Math.max(eng.maxAntiLagPower, 0.58), 0, 0.9).toFixed(2));
@@ -431,7 +864,7 @@ export function analyzeUserFeedback(
   }
 
   // 9. POPS & BANGS
-  if (/letup|meletup|pop|bang|overrun|backfire|knalpot|api|flame/.test(q) && setup.aspiration !== 'ev') {
+  if (/letup|meletup|pop|bang|overrun|backfire|knalpot|api|flame/.test(q) && !isEv) {
     matchedTopics.push('Pops & Bangs');
     suggestedTab = 'engine';
     setEng('decelExtraFuelPct', clamp(Math.max(eng.decelExtraFuelPct, 28), 0, 60), 'Decel Extra Fuel', '%', 0);
@@ -445,7 +878,7 @@ export function analyzeUserFeedback(
   }
 
   // 10. GEARING / UPHILL / HIGHWAY RPM
-  if (/top\s*speed|mentok|napas|gigi\s*(pendek|panjang)|nanjak|tanjak|kargo|berat|hemat|boros|uphill|highway|rpm\s*too\s*high/.test(q)) {
+  if (/top\s*speed|mentok|napas|gigi\s*(pendek|panjang)|nanjak|tanjak|kargo|berat|hemat|boros|uphill|highway|rpm\s*too\s*high/.test(q) && !hasOptimizationIntent) {
     matchedTopics.push(en ? 'Gear Ratios' : 'Rasio Gigi');
     suggestedTab = 'transmission';
     if (/nanjak|tanjak|kargo|berat|gigi\s*panjang|uphill|cargo|struggle/.test(q)) {
@@ -480,17 +913,18 @@ export function analyzeUserFeedback(
   const hasPatch =
     Object.keys(nextSus).length > 0 ||
     Object.keys(nextAln).length > 0 ||
+    Object.keys(nextDiff).length > 0 ||
     Object.keys(nextEng).length > 0 ||
     Object.keys(nextTr).length > 0;
 
-  if (!hasPatch) {
+  if (!hasPatch && !hasOptimizationIntent) {
     return {
       id: `fb-${Date.now()}`,
       query,
       matchedTopics: [],
       reply: en
-        ? 'Tell me a specific symptom like "body roll in corners", "wheelspin on launch", "suspension feels harsh", "rear steps out", "turbo lag", or "struggles uphill".'
-        : 'Cerita aja gejala yang paling kerasa, misalnya "limbung pas belok", "ban selip pas start", "suspensi terlalu keras", "pantat nyapu", "turbo lag", atau "berat pas nanjak".',
+        ? 'Tell me your target (like "optimize for 8.5s 1/4 mile") or a handling symptom like "body roll in corners", "wheelspin on launch", "suspension feels harsh", or "turbo lag".'
+        : 'Bilang aja target kamu (misal "optimalin dong, mau ngejar 8.5 detik") atau gejala mobilnya seperti "limbung pas belok", "ban selip pas start", "suspensi terlalu keras", atau "turbo lag".',
       changes: [],
       createdAt: Date.now(),
     };
@@ -499,16 +933,39 @@ export function analyzeUserFeedback(
   const patch: PartialTuningPatch = {};
   if (Object.keys(nextSus).length > 0) patch.suspension = nextSus;
   if (Object.keys(nextAln).length > 0) patch.alignment = nextAln;
+  if (Object.keys(nextDiff).length > 0) patch.differentials = nextDiff;
   if (Object.keys(nextEng).length > 0) patch.engine = nextEng;
   if (Object.keys(nextTr).length > 0) patch.transmission = nextTr;
+
+  const targetTune: TuningState = {
+    suspension: { ...tune.suspension, ...nextSus },
+    alignment: { ...tune.alignment, ...nextAln },
+    differentials: { ...tune.differentials, ...nextDiff },
+    engine: { ...tune.engine, ...nextEng },
+    transmission: { ...tune.transmission, ...nextTr },
+  };
+
+  const unlockOptimization: OptimizationState = {
+    requested: true,
+    targetSummary:
+      matchedTopics.join(' · ') ||
+      (targetQuarterMileSec !== undefined
+        ? `${targetQuarterMileSec.toFixed(2)}s 1/4 Mile`
+        : query),
+    targetQuarterMileSec,
+    customBands: buildCustomBandsForTune(setup, targetTune),
+    updatedAt: new Date().toISOString(),
+  };
 
   return {
     id: `fb-${Date.now()}`,
     query,
     matchedTopics,
     reply: replyParts.join(' '),
+    crossCheckNotes: crossCheckNotes.length > 0 ? crossCheckNotes : undefined,
     changes,
-    patch,
+    patch: hasPatch ? patch : undefined,
+    unlockOptimization,
     suggestedTab,
     createdAt: Date.now(),
   };

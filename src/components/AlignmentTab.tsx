@@ -1,6 +1,11 @@
-import { RotateCcw } from 'lucide-react';
+import { MessageCircle, RotateCcw } from 'lucide-react';
 import { getGoalTargetBands } from '../data/presets';
-import { AlignmentTune, VehicleSetup } from '../types/tuning';
+import {
+  AlignmentTune,
+  GoalTargetBands,
+  OptimizationState,
+  VehicleSetup,
+} from '../types/tuning';
 import { useI18n } from '../i18n/I18nContext';
 import { SliderControl } from './SliderControl';
 
@@ -8,6 +13,8 @@ interface AlignmentTabProps {
   setup: VehicleSetup;
   values: AlignmentTune;
   defaults: AlignmentTune;
+  optimization?: OptimizationState;
+  onAskMechanic?: () => void;
   onChange: (patch: Partial<AlignmentTune>) => void;
   onReset: () => void;
 }
@@ -16,12 +23,20 @@ export function AlignmentTab({
   setup,
   values,
   defaults,
+  optimization,
+  onAskMechanic,
   onChange,
   onReset,
 }: AlignmentTabProps) {
   const { lang } = useI18n();
   const en = lang === 'en';
+  const optActive = Boolean(optimization?.requested);
   const bands = getGoalTargetBands(setup.goal, setup.drivetrain);
+  const recBand = (key: keyof GoalTargetBands) => {
+    if (!optActive) return { idealMin: undefined, idealMax: undefined };
+    const custom = optimization?.customBands?.[key];
+    return custom ?? { idealMin: bands[key].idealMin, idealMax: bands[key].idealMax };
+  };
   const fToeDeg = Math.max(-18, Math.min(18, values.toeAdjustFront * 12));
   const rToeDeg = Math.max(-18, Math.min(18, values.toeAdjustRear * 12));
 
@@ -33,19 +48,35 @@ export function AlignmentTab({
             {en ? 'Wheel Alignment & Brakes' : 'Wheel Alignment & Rem'}
           </h2>
           <p className="text-xs text-zinc-400 mt-0.5">
-            {en
-              ? 'Live schematic updates immediately as you adjust front and rear camber or toe.'
-              : 'Visualisasi skematis langsung berubah mengikuti sudut camber dan toe roda depan/belakang.'}
+            {optActive
+              ? en
+                ? `Showing tailored alignment and brake recommendations${optimization?.targetSummary ? ` for ${optimization.targetSummary}` : ''}.`
+                : `Menampilkan rentang rekomendasi alignment & rem${optimization?.targetSummary ? ` untuk ${optimization.targetSummary}` : ''}.`
+              : en
+                ? 'Fill in your current alignment and brake values first. Ask Mechanic Buddy when you want target recommendations.'
+                : 'Masukkan angka alignment & rem mobil kamu sekarang. Minta Teman Mekanik kalau sudah siap cari rekomendasi target.'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onReset}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-700 bg-[#1a1a20] text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors cursor-pointer"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          {en ? 'Reset Alignment' : 'Reset Alignment & Rem'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {!optActive && onAskMechanic && (
+            <button
+              type="button"
+              onClick={onAskMechanic}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded bg-emerald-500/15 border border-emerald-500/60 text-emerald-300 hover:bg-emerald-500 hover:text-[#101013] transition-colors cursor-pointer"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              {en ? 'Ask Mechanic for Target' : 'Minta Racikan Mekanik'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onReset}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-700 bg-[#1a1a20] text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            {en ? 'Reset Alignment' : 'Reset Alignment & Rem'}
+          </button>
+        </div>
       </div>
 
       {/* Live schematic SVG */}
@@ -136,9 +167,9 @@ export function AlignmentTab({
             step={0.05}
             decimals={2}
             unit="%"
-            defaultValue={defaults.camberFront}
-            idealMin={bands.camberFront.idealMin}
-            idealMax={bands.camberFront.idealMax}
+            defaultValue={optActive ? defaults.camberFront : undefined}
+            idealMin={recBand('camberFront').idealMin}
+            idealMax={recBand('camberFront').idealMax}
             onChange={(v) => onChange({ camberFront: v })}
           />
           <SliderControl
@@ -149,7 +180,7 @@ export function AlignmentTab({
             step={0.05}
             decimals={2}
             unit="%"
-            defaultValue={defaults.upperCamberFront}
+            defaultValue={optActive ? defaults.upperCamberFront : undefined}
             onChange={(v) => onChange({ upperCamberFront: v })}
           />
           <SliderControl
@@ -160,9 +191,9 @@ export function AlignmentTab({
             step={0.05}
             decimals={2}
             unit="%"
-            defaultValue={defaults.upperCasterFront}
-            idealMin={bands.casterFront.idealMin}
-            idealMax={bands.casterFront.idealMax}
+            defaultValue={optActive ? defaults.upperCasterFront : undefined}
+            idealMin={recBand('casterFront').idealMin}
+            idealMax={recBand('casterFront').idealMax}
             onChange={(v) => onChange({ upperCasterFront: v })}
           />
           <SliderControl
@@ -173,7 +204,7 @@ export function AlignmentTab({
             step={0.05}
             decimals={2}
             unit="%"
-            defaultValue={defaults.toeTrimFront}
+            defaultValue={optActive ? defaults.toeTrimFront : undefined}
             onChange={(v) => onChange({ toeTrimFront: v })}
           />
           <SliderControl
@@ -184,9 +215,9 @@ export function AlignmentTab({
             step={0.05}
             decimals={2}
             unit="%"
-            defaultValue={defaults.toeAdjustFront}
-            idealMin={bands.toeAdjustFront.idealMin}
-            idealMax={bands.toeAdjustFront.idealMax}
+            defaultValue={optActive ? defaults.toeAdjustFront : undefined}
+            idealMin={recBand('toeAdjustFront').idealMin}
+            idealMax={recBand('toeAdjustFront').idealMax}
             onChange={(v) => onChange({ toeAdjustFront: v })}
           />
         </section>
@@ -203,9 +234,9 @@ export function AlignmentTab({
             step={0.05}
             decimals={2}
             unit="%"
-            defaultValue={defaults.camberRear}
-            idealMin={bands.camberRear.idealMin}
-            idealMax={bands.camberRear.idealMax}
+            defaultValue={optActive ? defaults.camberRear : undefined}
+            idealMin={recBand('camberRear').idealMin}
+            idealMax={recBand('camberRear').idealMax}
             onChange={(v) => onChange({ camberRear: v })}
           />
           <SliderControl
@@ -216,7 +247,7 @@ export function AlignmentTab({
             step={0.05}
             decimals={2}
             unit="%"
-            defaultValue={defaults.upperCamberRear}
+            defaultValue={optActive ? defaults.upperCamberRear : undefined}
             onChange={(v) => onChange({ upperCamberRear: v })}
           />
           <SliderControl
@@ -227,7 +258,7 @@ export function AlignmentTab({
             step={0.05}
             decimals={2}
             unit="%"
-            defaultValue={defaults.toeTrimRear}
+            defaultValue={optActive ? defaults.toeTrimRear : undefined}
             onChange={(v) => onChange({ toeTrimRear: v })}
           />
           <SliderControl
@@ -238,9 +269,9 @@ export function AlignmentTab({
             step={0.05}
             decimals={2}
             unit="%"
-            defaultValue={defaults.toeAdjustRear}
-            idealMin={bands.toeAdjustRear.idealMin}
-            idealMax={bands.toeAdjustRear.idealMax}
+            defaultValue={optActive ? defaults.toeAdjustRear : undefined}
+            idealMin={recBand('toeAdjustRear').idealMin}
+            idealMax={recBand('toeAdjustRear').idealMax}
             onChange={(v) => onChange({ toeAdjustRear: v })}
           />
         </section>
@@ -259,9 +290,9 @@ export function AlignmentTab({
             max={bands.brakeBiasFrontPct.max}
             step={1}
             unit="%"
-            defaultValue={defaults.brakeBiasFrontPct}
-            idealMin={bands.brakeBiasFrontPct.idealMin}
-            idealMax={bands.brakeBiasFrontPct.idealMax}
+            defaultValue={optActive ? defaults.brakeBiasFrontPct : undefined}
+            idealMin={recBand('brakeBiasFrontPct').idealMin}
+            idealMax={recBand('brakeBiasFrontPct').idealMax}
             hint={en ? 'Brake balance sent forward (70% = 70 front / 30 rear).' : 'Porsi gaya rem ke depan (70% = 70 depan / 30 belakang).'}
             onChange={(v) => onChange({ brakeBiasFrontPct: v })}
           />
@@ -272,9 +303,9 @@ export function AlignmentTab({
             max={bands.brakeForcePct.max}
             step={1}
             unit="%"
-            defaultValue={defaults.brakeForcePct}
-            idealMin={bands.brakeForcePct.idealMin}
-            idealMax={bands.brakeForcePct.idealMax}
+            defaultValue={optActive ? defaults.brakeForcePct : undefined}
+            idealMin={recBand('brakeForcePct').idealMin}
+            idealMax={recBand('brakeForcePct').idealMax}
             hint={en ? 'Above 118% locks up easily without ABS.' : 'Di atas 118% rawan lock-up kalau tanpa ABS.'}
             onChange={(v) => onChange({ brakeForcePct: v })}
           />
@@ -291,7 +322,7 @@ export function AlignmentTab({
             max={200}
             step={5}
             unit="%"
-            defaultValue={defaults.ffbMultiplierPct}
+            defaultValue={optActive ? defaults.ffbMultiplierPct : undefined}
             hint={en ? 'Steering force multiplier just for this setup (default 100%).' : 'Atur berat umpan balik setir khusus konfigurasi mobil ini (default 100%).'}
             onChange={(v) => onChange({ ffbMultiplierPct: v })}
           />

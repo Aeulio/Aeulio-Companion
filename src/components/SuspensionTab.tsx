@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Activity, RotateCcw } from 'lucide-react';
+import { Activity, MessageCircle, RotateCcw } from 'lucide-react';
 import { getGoalTargetBands } from '../data/presets';
-import { SuspensionTune, VehicleSetup } from '../types/tuning';
+import {
+  GoalTargetBands,
+  OptimizationState,
+  SuspensionTune,
+  VehicleSetup,
+} from '../types/tuning';
 import { sampleCoiloverBounce } from '../utils/dragBenchmark';
 import { useI18n } from '../i18n/I18nContext';
 import { SliderControl } from './SliderControl';
@@ -10,6 +15,8 @@ interface SuspensionTabProps {
   setup: VehicleSetup;
   values: SuspensionTune;
   defaults: SuspensionTune;
+  optimization?: OptimizationState;
+  onAskMechanic?: () => void;
   onChange: (patch: Partial<SuspensionTune>) => void;
   onReset: () => void;
 }
@@ -73,12 +80,20 @@ export function SuspensionTab({
   setup,
   values,
   defaults,
+  optimization,
+  onAskMechanic,
   onChange,
   onReset,
 }: SuspensionTabProps) {
   const { lang } = useI18n();
   const en = lang === 'en';
+  const optActive = Boolean(optimization?.requested);
   const bands = getGoalTargetBands(setup.goal, setup.drivetrain);
+  const recBand = (key: keyof GoalTargetBands) => {
+    if (!optActive) return { idealMin: undefined, idealMax: undefined };
+    const custom = optimization?.customBands?.[key];
+    return custom ?? { idealMin: bands[key].idealMin, idealMax: bands[key].idealMax };
+  };
   const totalSpring = Math.max(1, values.springFront + values.springRear);
   const frontBiasPct = Math.round((values.springFront / totalSpring) * 100);
   const rearBiasPct = 100 - frontBiasPct;
@@ -128,12 +143,26 @@ export function SuspensionTab({
             {en ? 'Suspension & Tire Pressure' : 'Suspensi & Tekanan Ban'}
           </h2>
           <p className="text-xs text-zinc-400 mt-0.5">
-            {en
-              ? 'The green band behind each slider marks the target range for this build.'
-              : 'Garis hijau di belakang slider menandai rentang optimal untuk build ini.'}
+            {optActive
+              ? en
+                ? `Showing tailored slider zones${optimization?.targetSummary ? ` for ${optimization.targetSummary}` : ''}.`
+                : `Menampilkan zona rekomendasi${optimization?.targetSummary ? ` untuk ${optimization.targetSummary}` : ''}.`
+              : en
+                ? 'Input your current BeamNG settings first. Ask Mechanic Buddy when you want tailored recommendations for a target.'
+                : 'Isi dulu setelan mobil kamu dari BeamNG. Kalau mau rekomendasi yang pas, chat Teman Mekanik dengan target kamu.'}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {!optActive && onAskMechanic && (
+            <button
+              type="button"
+              onClick={onAskMechanic}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded bg-emerald-500/15 border border-emerald-500/60 text-emerald-300 hover:bg-emerald-500 hover:text-[#101013] transition-colors cursor-pointer"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              {en ? 'Ask Mechanic for Target' : 'Minta Racikan Mekanik'}
+            </button>
+          )}
           <button
             type="button"
             onClick={triggerBounce}
@@ -200,7 +229,11 @@ export function SuspensionTab({
                 {values.bumpFront > 0 ? (values.reboundFront / values.bumpFront).toFixed(2) : '0.00'}×
               </span>
             </div>
-            <span className="text-[11px] text-zinc-400 block">Ideal 1.3–1.8×</span>
+            <span className="text-[11px] text-zinc-400 block">
+              {optActive
+                ? (en ? 'Rec 1.3–1.8×' : 'Rekomendasi 1.3–1.8×')
+                : (en ? 'Current ratio' : 'Rasio saat ini')}
+            </span>
             <span className="text-[11px] text-zinc-500">
               {en ? 'Rear' : 'Belakang'}: {values.bumpRear > 0 ? (values.reboundRear / values.bumpRear).toFixed(2) : '0.00'}×
             </span>
@@ -213,9 +246,11 @@ export function SuspensionTab({
             <div className="mt-1 flex items-baseline gap-2 font-mono tabular-nums">
               <span
                 className={`text-lg font-bold ${
-                  (setup.drivetrain === 'awd' || setup.drivetrain === '4wd') && Math.abs(pressureDiff) >= 6
-                    ? 'text-amber-400'
-                    : 'text-emerald-400'
+                  !optActive
+                    ? 'text-zinc-100'
+                    : (setup.drivetrain === 'awd' || setup.drivetrain === '4wd') && Math.abs(pressureDiff) >= 6
+                      ? 'text-amber-400'
+                      : 'text-emerald-400'
                 }`}
               >
                 {pressureDiff >= 0 ? '+' : ''}
@@ -248,9 +283,9 @@ export function SuspensionTab({
             max={bands.springFront.max}
             step={1000}
             unit="N/m"
-            defaultValue={defaults.springFront}
-            idealMin={bands.springFront.idealMin}
-            idealMax={bands.springFront.idealMax}
+            defaultValue={optActive ? defaults.springFront : undefined}
+            idealMin={recBand('springFront').idealMin}
+            idealMax={recBand('springFront').idealMax}
             onChange={(v) => onChange({ springFront: v })}
           />
           <SliderControl
@@ -260,9 +295,9 @@ export function SuspensionTab({
             max={bands.bumpFront.max}
             step={100}
             unit="N/m/s"
-            defaultValue={defaults.bumpFront}
-            idealMin={bands.bumpFront.idealMin}
-            idealMax={bands.bumpFront.idealMax}
+            defaultValue={optActive ? defaults.bumpFront : undefined}
+            idealMin={recBand('bumpFront').idealMin}
+            idealMax={recBand('bumpFront').idealMax}
             onChange={(v) => onChange({ bumpFront: v })}
           />
           <SliderControl
@@ -272,9 +307,9 @@ export function SuspensionTab({
             max={bands.reboundFront.max}
             step={100}
             unit="N/m/s"
-            defaultValue={defaults.reboundFront}
-            idealMin={bands.reboundFront.idealMin}
-            idealMax={bands.reboundFront.idealMax}
+            defaultValue={optActive ? defaults.reboundFront : undefined}
+            idealMin={recBand('reboundFront').idealMin}
+            idealMax={recBand('reboundFront').idealMax}
             onChange={(v) => onChange({ reboundFront: v })}
           />
           <SliderControl
@@ -285,9 +320,9 @@ export function SuspensionTab({
             step={0.005}
             decimals={3}
             unit="m"
-            defaultValue={defaults.heightFront}
-            idealMin={bands.heightFront.idealMin}
-            idealMax={bands.heightFront.idealMax}
+            defaultValue={optActive ? defaults.heightFront : undefined}
+            idealMin={recBand('heightFront').idealMin}
+            idealMax={recBand('heightFront').idealMax}
             onChange={(v) => onChange({ heightFront: v })}
           />
           <SliderControl
@@ -298,9 +333,9 @@ export function SuspensionTab({
             step={0.1}
             decimals={1}
             unit="PSI"
-            defaultValue={defaults.tirePressureFront}
-            idealMin={bands.tirePressureFront.idealMin}
-            idealMax={bands.tirePressureFront.idealMax}
+            defaultValue={optActive ? defaults.tirePressureFront : undefined}
+            idealMin={recBand('tirePressureFront').idealMin}
+            idealMax={recBand('tirePressureFront').idealMax}
             onChange={(v) => onChange({ tirePressureFront: v })}
           />
           <SliderControl
@@ -311,7 +346,7 @@ export function SuspensionTab({
             step={0.005}
             decimals={3}
             unit="+m"
-            defaultValue={defaults.wheelOffsetFront}
+            defaultValue={optActive ? defaults.wheelOffsetFront : undefined}
             hint={en ? 'Front track width (+ pushes wheels out toward fender).' : 'Lebar jejak roda depan (+ = lebih keluar fender).'}
             onChange={(v) => onChange({ wheelOffsetFront: v })}
           />
@@ -329,9 +364,9 @@ export function SuspensionTab({
             max={bands.springRear.max}
             step={1000}
             unit="N/m"
-            defaultValue={defaults.springRear}
-            idealMin={bands.springRear.idealMin}
-            idealMax={bands.springRear.idealMax}
+            defaultValue={optActive ? defaults.springRear : undefined}
+            idealMin={recBand('springRear').idealMin}
+            idealMax={recBand('springRear').idealMax}
             onChange={(v) => onChange({ springRear: v })}
           />
           <SliderControl
@@ -341,9 +376,9 @@ export function SuspensionTab({
             max={bands.bumpRear.max}
             step={100}
             unit="N/m/s"
-            defaultValue={defaults.bumpRear}
-            idealMin={bands.bumpRear.idealMin}
-            idealMax={bands.bumpRear.idealMax}
+            defaultValue={optActive ? defaults.bumpRear : undefined}
+            idealMin={recBand('bumpRear').idealMin}
+            idealMax={recBand('bumpRear').idealMax}
             onChange={(v) => onChange({ bumpRear: v })}
           />
           <SliderControl
@@ -353,9 +388,9 @@ export function SuspensionTab({
             max={bands.reboundRear.max}
             step={100}
             unit="N/m/s"
-            defaultValue={defaults.reboundRear}
-            idealMin={bands.reboundRear.idealMin}
-            idealMax={bands.reboundRear.idealMax}
+            defaultValue={optActive ? defaults.reboundRear : undefined}
+            idealMin={recBand('reboundRear').idealMin}
+            idealMax={recBand('reboundRear').idealMax}
             onChange={(v) => onChange({ reboundRear: v })}
           />
           <SliderControl
@@ -366,9 +401,9 @@ export function SuspensionTab({
             step={0.005}
             decimals={3}
             unit="m"
-            defaultValue={defaults.heightRear}
-            idealMin={bands.heightRear.idealMin}
-            idealMax={bands.heightRear.idealMax}
+            defaultValue={optActive ? defaults.heightRear : undefined}
+            idealMin={recBand('heightRear').idealMin}
+            idealMax={recBand('heightRear').idealMax}
             onChange={(v) => onChange({ heightRear: v })}
           />
           <SliderControl
@@ -379,9 +414,9 @@ export function SuspensionTab({
             step={0.1}
             decimals={1}
             unit="PSI"
-            defaultValue={defaults.tirePressureRear}
-            idealMin={bands.tirePressureRear.idealMin}
-            idealMax={bands.tirePressureRear.idealMax}
+            defaultValue={optActive ? defaults.tirePressureRear : undefined}
+            idealMin={recBand('tirePressureRear').idealMin}
+            idealMax={recBand('tirePressureRear').idealMax}
             onChange={(v) => onChange({ tirePressureRear: v })}
           />
           <SliderControl
@@ -392,7 +427,7 @@ export function SuspensionTab({
             step={0.005}
             decimals={3}
             unit="+m"
-            defaultValue={defaults.wheelOffsetRear}
+            defaultValue={optActive ? defaults.wheelOffsetRear : undefined}
             hint={en ? 'Rear track width (+ pushes wheels out toward fender).' : 'Lebar jejak roda belakang (+ = lebih keluar fender).'}
             onChange={(v) => onChange({ wheelOffsetRear: v })}
           />

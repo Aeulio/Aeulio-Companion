@@ -2,10 +2,11 @@ import { createDefaultPreset } from '../data/presets';
 import {
   DragLabState,
   GoalBaselineData,
+  OptimizationState,
   TuningState,
   VehicleSetup,
 } from '../types/tuning';
-import { createDefaultDragLab } from './dragBenchmark';
+import { createBlankDragLab } from './dragBenchmark';
 import { hydrateTuningState } from './tuningMerge';
 
 export const GARAGE_STORAGE_KEY = 'beamng_rls_garage_v1';
@@ -17,6 +18,7 @@ export interface SavedProject {
   tune: TuningState;
   dragLab: DragLabState;
   goalBaseline?: GoalBaselineData;
+  optimization?: OptimizationState;
   createdAt: string;
   updatedAt: string;
 }
@@ -109,17 +111,21 @@ export function createProjectRecord(
   dragLab?: DragLabState,
   nowIso = new Date().toISOString(),
   id?: string,
-  goalBaseline?: GoalBaselineData
+  goalBaseline?: GoalBaselineData,
+  optimization?: OptimizationState
 ): SavedProject {
   const defaults = createDefaultPreset(setup);
   return {
     id: id ?? createProjectId(),
     setup: { ...setup },
     tune: tune ? hydrateTuningState(tune, defaults) : defaults,
-    dragLab: dragLab ? { ...dragLab } : createDefaultDragLab(),
+    dragLab: dragLab ? { ...dragLab } : createBlankDragLab(),
     goalBaseline: goalBaseline
       ? (JSON.parse(JSON.stringify(goalBaseline)) as GoalBaselineData)
       : undefined,
+    optimization: optimization
+      ? (JSON.parse(JSON.stringify(optimization)) as OptimizationState)
+      : { requested: false },
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -165,6 +171,9 @@ export function duplicateProject(
     goalBaseline: source.goalBaseline
       ? (JSON.parse(JSON.stringify(source.goalBaseline)) as GoalBaselineData)
       : undefined,
+    optimization: source.optimization
+      ? (JSON.parse(JSON.stringify(source.optimization)) as OptimizationState)
+      : { requested: false },
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -202,7 +211,8 @@ export function migrateLegacyStorage(
       id: createProjectId(),
       setup: { ...parsed.setup },
       tune: hydrateTuningState(parsed.tune, defaults),
-      dragLab: parsed.dragLab ?? createDefaultDragLab(),
+      dragLab: parsed.dragLab ?? createBlankDragLab(),
+      optimization: { requested: false },
       createdAt: nowIso,
       updatedAt: nowIso,
     };
@@ -256,7 +266,8 @@ export function loadGarageState(storage?: StorageLike): GarageStoreState {
             return {
               ...p,
               tune: hydrateTuningState(p.tune, defaults),
-              dragLab: p.dragLab ?? createDefaultDragLab(),
+              dragLab: p.dragLab ?? createBlankDragLab(),
+              optimization: p.optimization ?? { requested: false },
               createdAt: p.createdAt ?? new Date().toISOString(),
               updatedAt: p.updatedAt ?? p.createdAt ?? new Date().toISOString(),
             };

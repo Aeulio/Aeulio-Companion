@@ -91,10 +91,13 @@ export function UpdateModal({ onClose }: UpdateModalProps) {
     const res = await downloadAndInstallUpdate(
       result.assetUrl,
       result.assetApiUrl,
-      result.assetName
+      result.assetName,
+      lang
     );
     setInstallMessage({ ok: res.ok, text: res.message });
-    setInstalling(false);
+    if (!res.ok) {
+      setInstalling(false);
+    }
   };
 
   const handleOpenReleases = async () => {

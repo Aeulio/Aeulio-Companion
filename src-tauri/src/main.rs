@@ -1217,17 +1217,150 @@ async fn check_github_update(
     })
 }
 
+#[cfg(target_os = "windows")]
+fn spawn_silent_update_helper(installer: &Path, is_msi: bool) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
+    let current_pid = std::process::id().to_string();
+    let current_exe = std::env::current_exe().ok();
+    let install_dir = current_exe
+        .as_ref()
+        .and_then(|p| p.parent())
+        .map(|p| p.to_path_buf());
+
+    let script = r#"
+$ErrorActionPreference = 'SilentlyContinue'
+$oldPid = 0
+[void][int]::TryParse($env:RLS_OLD_PID, [ref]$oldPid)
+$installer = $env:RLS_INSTALLER
+$exePath = $env:RLS_EXE_PATH
+$installDir = $env:RLS_INSTALL_DIR
+$isMsi = ($env:RLS_IS_MSI -eq '1')
+
+if ($oldPid -gt 0) {
+  $deadline = (Get-Date).AddSeconds(12)
+  while ((Get-Date) -lt $deadline) {
+    $proc = Get-Process -Id $oldPid -ErrorAction SilentlyContinue
+    if (-not $proc) { break }
+    Start-Sleep -Milliseconds 250
+  }
+  $still = Get-Process -Id $oldPid -ErrorAction SilentlyContinue
+  if ($still) {
+    Stop-Process -Id $oldPid -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 500
+  }
+}
+
+Start-Sleep -Milliseconds 400
+
+if ($installer -and (Test-Path -LiteralPath $installer)) {
+  if ($isMsi) {
+    $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', "`"$installer`"", '/qn', '/norestart') -WindowStyle Hidden -PassThru -Wait
+  } else {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $installer
+    if ($installDir -and (Test-Path -LiteralPath $installDir)) {
+      $psi.Arguments = "/S /D=$installDir"
+    } else {
+      $psi.Arguments = "/S"
+    }
+    $psi.UseShellExecute = $true
+    $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
+    $p = [System.Diagnostics.Process]::Start($psi)
+    if ($p) {
+      $p.WaitForExit()
+    }
+  }
+  Start-Sleep -Milliseconds 500
+  try {
+    Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
+  } catch {}
+}
+
+$launchTarget = $null
+$candidates = @()
+if ($exePath) { $candidates += $exePath }
+if ($installDir) {
+  $candidates += (Join-Path $installDir 'BeamNG RLS Mechanic Companion.exe')
+}
+if ($env:LOCALAPPDATA) {
+  $candidates += (Join-Path $env:LOCALAPPDATA 'BeamNG RLS Mechanic Companion\BeamNG RLS Mechanic Companion.exe')
+  $candidates += (Join-Path $env:LOCALAPPDATA 'Programs\BeamNG RLS Mechanic Companion\BeamNG RLS Mechanic Companion.exe')
+  $candidates += (Join-Path $env:LOCALAPPDATA 'Programs\beamng-rls-mechanic-companion\BeamNG RLS Mechanic Companion.exe')
+}
+if ($env:ProgramFiles) {
+  $candidates += (Join-Path $env:ProgramFiles 'BeamNG RLS Mechanic Companion\BeamNG RLS Mechanic Companion.exe')
+}
+
+foreach ($cand in $candidates) {
+  if ($cand -and (Test-Path -LiteralPath $cand)) {
+    $launchTarget = $cand
+    break
+  }
+}
+
+if ($launchTarget) {
+  $wd = Split-Path -Parent $launchTarget
+  Start-Process -FilePath $launchTarget -WorkingDirectory $wd
+}
+"#;
+
+    let mut cmd = std::process::Command::new("powershell");
+    cmd.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-WindowStyle",
+        "Hidden",
+        "-Command",
+        script,
+    ])
+    .env("RLS_OLD_PID", current_pid)
+    .env("RLS_INSTALLER", installer)
+    .env("RLS_IS_MSI", if is_msi { "1" } else { "0" })
+    .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+
+    let strip_verbatim = |p: &Path| -> String {
+        let s = p.to_string_lossy();
+        s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
+    };
+
+    if let Some(exe) = &current_exe {
+        cmd.env("RLS_EXE_PATH", strip_verbatim(exe));
+    } else {
+        cmd.env_remove("RLS_EXE_PATH");
+    }
+
+    if let Some(dir) = &install_dir {
+        cmd.env("RLS_INSTALL_DIR", strip_verbatim(dir));
+    } else {
+        cmd.env_remove("RLS_INSTALL_DIR");
+    }
+
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|e| format!("{}", e))
+}
+
 #[tauri::command]
 async fn download_and_install_update(
+    app: AppHandle,
     asset_url: String,
     asset_api_url: Option<String>,
     file_name: String,
+    lang: Option<String>,
 ) -> InstallUpdateResult {
+    let en = lang.as_deref() == Some("en");
     tauri::async_runtime::spawn_blocking(move || {
         if !is_allowed_github_url(&asset_url) {
             return InstallUpdateResult {
                 ok: false,
-                message: "URL download tidak diizinkan (bukan dari repo resmi GitHub).".to_string(),
+                message: if en {
+                    "Download URL is not allowed (not from the official GitHub repository).".to_string()
+                } else {
+                    "URL download tidak diizinkan (bukan dari repo resmi GitHub).".to_string()
+                },
             };
         }
 
@@ -1236,7 +1369,11 @@ async fn download_and_install_update(
             None => {
                 return InstallUpdateResult {
                     ok: false,
-                    message: "Nama file installer tidak valid.".to_string(),
+                    message: if en {
+                        "Invalid installer file name.".to_string()
+                    } else {
+                        "Nama file installer tidak valid.".to_string()
+                    },
                 };
             }
         };
@@ -1245,7 +1382,11 @@ async fn download_and_install_update(
         if let Err(e) = fs::create_dir_all(&update_dir) {
             return InstallUpdateResult {
                 ok: false,
-                message: format!("Gagal membuat folder sementara: {}", e),
+                message: if en {
+                    format!("Failed to create temporary update folder: {}", e)
+                } else {
+                    format!("Gagal membuat folder sementara: {}", e)
+                },
             };
         }
         let dest = update_dir.join(&safe_name);
@@ -1265,46 +1406,83 @@ async fn download_and_install_update(
         if let Err(err) = dl_res {
             return InstallUpdateResult {
                 ok: false,
-                message: format!("Gagal mengunduh update: {}", err),
+                message: if en {
+                    format!("Failed to download update: {}", err)
+                } else {
+                    format!("Gagal mengunduh update: {}", err)
+                },
+            };
+        }
+
+        let file_size = fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+        if file_size < 100_000 {
+            let _ = fs::remove_file(&dest);
+            return InstallUpdateResult {
+                ok: false,
+                message: if en {
+                    "Downloaded installer is incomplete or corrupted. Please try again.".to_string()
+                } else {
+                    "File installer yang terunduh tidak lengkap atau rusak. Silakan coba lagi.".to_string()
+                },
             };
         }
 
         #[cfg(target_os = "windows")]
         {
-            let launch = if safe_name.to_ascii_lowercase().ends_with(".msi") {
-                std::process::Command::new("msiexec")
-                    .arg("/i")
-                    .arg(&dest)
-                    .spawn()
-            } else {
-                std::process::Command::new(&dest).spawn()
-            };
-
-            return match launch {
-                Ok(_) => InstallUpdateResult {
-                    ok: true,
-                    message: format!(
-                        "Installer {} berhasil diunduh & dijalankan. Ikuti jendela setup untuk menyelesaikan update.",
-                        safe_name
-                    ),
-                },
+            let is_msi = safe_name.to_ascii_lowercase().ends_with(".msi");
+            return match spawn_silent_update_helper(&dest, is_msi) {
+                Ok(()) => {
+                    thread::spawn(move || {
+                        thread::sleep(std::time::Duration::from_millis(450));
+                        app.exit(0);
+                    });
+                    InstallUpdateResult {
+                        ok: true,
+                        message: if en {
+                            format!(
+                                "Update {} downloaded. Restarting automatically to finish installation...",
+                                safe_name
+                            )
+                        } else {
+                            format!(
+                                "Update {} berhasil diunduh. Aplikasi akan restart otomatis untuk memasang update...",
+                                safe_name
+                            )
+                        },
+                    }
+                }
                 Err(e) => InstallUpdateResult {
                     ok: false,
-                    message: format!("File terunduh, tapi gagal membuka installer: {}", e),
+                    message: if en {
+                        format!("Downloaded installer, but failed to start silent updater: {}", e)
+                    } else {
+                        format!("File terunduh, tapi gagal menjalankan updater otomatis: {}", e)
+                    },
                 },
             };
         }
 
         #[cfg(not(target_os = "windows"))]
-        InstallUpdateResult {
-            ok: false,
-            message: "Instalasi otomatis hanya tersedia di Windows.".to_string(),
+        {
+            let _ = app;
+            InstallUpdateResult {
+                ok: false,
+                message: if en {
+                    "Automatic updates are only available on Windows.".to_string()
+                } else {
+                    "Instalasi otomatis hanya tersedia di Windows.".to_string()
+                },
+            }
         }
     })
     .await
     .unwrap_or_else(|e| InstallUpdateResult {
         ok: false,
-        message: format!("Proses update terhenti: {}", e),
+        message: if en {
+            format!("Update interrupted: {}", e)
+        } else {
+            format!("Proses update terhenti: {}", e)
+        },
     })
 }
 

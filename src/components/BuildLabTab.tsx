@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Flag, Gauge, Mountain, Navigation, Truck } from 'lucide-react';
+import { Flag, Gauge, MessageCircle, Mountain, Navigation, Truck } from 'lucide-react';
 import {
   DragLabState,
   GoalBaselineData,
   MainTabId,
   MechanicAdvice,
+  OptimizationState,
   TuningState,
   VehicleSetup,
 } from '../types/tuning';
@@ -19,6 +20,8 @@ interface BuildLabTabProps {
   adviceList: MechanicAdvice[];
   dragLab: DragLabState;
   goalBaseline?: GoalBaselineData;
+  optimization?: OptimizationState;
+  onAskMechanic?: () => void;
   onChangeDragLab: (next: DragLabState) => void;
   onChangeGoalBaseline?: (next: GoalBaselineData) => void;
   onJumpToTab: (tab: MainTabId) => void;
@@ -150,12 +153,15 @@ export function BuildLabTab({
   adviceList,
   dragLab,
   goalBaseline,
+  optimization,
+  onAskMechanic,
   onChangeDragLab,
   onChangeGoalBaseline,
   onJumpToTab,
 }: BuildLabTabProps) {
   const { lang } = useI18n();
   const en = lang === 'en';
+  const optActive = Boolean(optimization?.requested);
   const [forceDragPreview, setForceDragPreview] = useState(false);
 
   const evaluation = useMemo(() => evaluateGoalBuild(setup, tune, lang), [setup, tune, lang]);
@@ -233,28 +239,43 @@ export function BuildLabTab({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <span className="text-xs text-zinc-400 block">
-              {en ? `Build Readiness Score (${setup.drivetrain.toUpperCase()})` : `Skor Kesiapan Build (${setup.drivetrain.toUpperCase()})`}
+              {optActive
+                ? (en ? `Target Fit Score (${setup.drivetrain.toUpperCase()})` : `Kecocokan Target (${setup.drivetrain.toUpperCase()})`)
+                : (en ? `Initial Estimate (${setup.drivetrain.toUpperCase()} · Not Yet Optimized)` : `Estimasi Awal (${setup.drivetrain.toUpperCase()} · Belum Dioptimasi)`)}
             </span>
-            <span className={`font-mono tabular-nums text-3xl font-bold ${scoreColor}`}>
+            <span className={`font-mono tabular-nums text-3xl font-bold ${optActive ? scoreColor : 'text-zinc-200'}`}>
               {evaluation.overallScore}%
             </span>
           </div>
-          <div className="w-full sm:w-56">
-            <div className="h-3 bg-[#0c0c0f] rounded overflow-hidden border border-zinc-800">
+          <div className="w-full sm:w-64 flex flex-col items-end gap-2">
+            <div className="w-full h-3 bg-[#0c0c0f] rounded overflow-hidden border border-zinc-800">
               <div
                 className={`h-full transition-all duration-300 ${
-                  evaluation.overallScore >= 85
-                    ? 'bg-emerald-500'
-                    : evaluation.overallScore >= 65
-                      ? 'bg-orange-500'
-                      : 'bg-amber-500'
+                  !optActive
+                    ? 'bg-zinc-500'
+                    : evaluation.overallScore >= 85
+                      ? 'bg-emerald-500'
+                      : evaluation.overallScore >= 65
+                        ? 'bg-orange-500'
+                        : 'bg-amber-500'
                 }`}
                 style={{ width: `${evaluation.overallScore}%` }}
               />
             </div>
-            <span className="block text-[11px] text-zinc-400 mt-1 text-right">
-              {en ? 'Updates live with sliders & build mode' : 'Otomatis berubah sesuai slider & mode build'}
-            </span>
+            {!optActive && onAskMechanic ? (
+              <button
+                type="button"
+                onClick={onAskMechanic}
+                className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 cursor-pointer"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                {en ? 'Ask Mechanic Buddy to optimize for your goal' : 'Chat Teman Mekanik untuk racik target kamu'}
+              </button>
+            ) : (
+              <span className="block text-[11px] text-zinc-400 text-right">
+                {en ? 'Updates live with sliders & build mode' : 'Otomatis berubah sesuai slider & mode build'}
+              </span>
+            )}
           </div>
         </div>
 

@@ -295,10 +295,13 @@ export function SettingsPage({
     const res = await downloadAndInstallUpdate(
       updateResult.assetUrl,
       updateResult.assetApiUrl,
-      updateResult.assetName
+      updateResult.assetName,
+      lang
     );
     setInstallMessage({ ok: res.ok, text: res.message });
-    setInstalling(false);
+    if (!res.ok) {
+      setInstalling(false);
+    }
   };
 
   const publishedLabel = formatPublishedDate(updateResult?.publishedAt, lang);

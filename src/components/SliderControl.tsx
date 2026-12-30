@@ -13,6 +13,7 @@ interface SliderControlProps {
   defaultValue?: number;
   idealMin?: number;
   idealMax?: number;
+  showRecommendation?: boolean;
   hint?: string;
   onChange: (value: number) => void;
 }
@@ -28,6 +29,7 @@ export function SliderControl({
   defaultValue,
   idealMin,
   idealMax,
+  showRecommendation = true,
   hint,
   onChange,
 }: SliderControlProps) {
@@ -39,7 +41,7 @@ export function SliderControl({
   const span = Math.max(0.0001, max - min);
   const fillPct = Math.max(0, Math.min(100, ((clamped - min) / span) * 100));
 
-  const hasIdeal = idealMin !== undefined && idealMax !== undefined;
+  const hasIdeal = showRecommendation && idealMin !== undefined && idealMax !== undefined;
   const inIdeal = hasIdeal && value >= idealMin && value <= idealMax;
 
   const idealLeftPct = hasIdeal
@@ -129,7 +131,7 @@ export function SliderControl({
         </div>
       </div>
 
-      {/* Machined track with ideal zone, orange progress fill, and default tick */}
+      {/* Machined track with optional recommendation zone, orange progress fill, and reference tick */}
       <div className="relative flex items-center h-6">
         <div
           aria-hidden="true"
@@ -151,7 +153,7 @@ export function SliderControl({
         {defaultLeftPct !== null && (
           <div
             aria-hidden="true"
-            title={`Default: ${defaultValue} ${unit}`}
+            title={`Ref: ${defaultValue} ${unit}`}
             className="absolute top-1/2 -translate-y-1/2 w-0.5 h-4 bg-zinc-200/75 pointer-events-none z-0"
             style={{ left: `${defaultLeftPct}%` }}
           />
@@ -174,7 +176,9 @@ export function SliderControl({
         </span>
         {hasIdeal ? (
           <span className={inIdeal ? 'text-emerald-400 font-medium' : 'text-amber-400'}>
-            {inIdeal ? 'Optimal' : 'Target'}: {idealMin.toLocaleString(locale)}–{idealMax.toLocaleString(locale)} {unit}
+            {inIdeal
+              ? (isEn ? 'Recommended' : 'Rekomendasi')
+              : 'Target'}: {idealMin.toLocaleString(locale)}–{idealMax.toLocaleString(locale)} {unit}
           </span>
         ) : (
           <span />

@@ -30,6 +30,26 @@ export function createDefaultDragLab(): DragLabState {
   };
 }
 
+export function createBlankDragLab(): DragLabState {
+  return {
+    baseline: {
+      quarterMileSec: 0,
+      trapSpeedKmh: 0,
+      sixtyFtSec: 0,
+      eighthMileSec: 0,
+      eighthSpeedKmh: 0,
+      threeThirtyFtSec: 0,
+      thousandFtSec: 0,
+      reactionTimeSec: 0,
+      zeroToHundredSec: 0,
+      notes: '',
+    },
+    runs: [],
+    activeRunId: null,
+    compareMode: 'estimated',
+  };
+}
+
 export interface DragEstimateResult {
   metrics: DragTimeMetrics;
   deltaQuarterSec: number; // negative = faster!

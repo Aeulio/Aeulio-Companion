@@ -294,12 +294,16 @@ export async function checkGithubUpdate(
 export async function downloadAndInstallUpdate(
   assetUrl: string,
   assetApiUrl: string | null | undefined,
-  fileName: string
+  fileName: string,
+  lang: 'en' | 'id' = 'id'
 ): Promise<InstallUpdateResult> {
   if (!isTauriRuntime()) {
     return {
       ok: false,
-      message: 'Instalasi otomatis hanya tersedia di aplikasi Windows (.exe).',
+      message:
+        lang === 'en'
+          ? 'Automatic updates are only available in the Windows desktop app (.exe).'
+          : 'Instalasi otomatis hanya tersedia di aplikasi Windows (.exe).',
     };
   }
   try {
@@ -308,11 +312,16 @@ export async function downloadAndInstallUpdate(
       assetUrl,
       assetApiUrl: assetApiUrl ?? null,
       fileName,
+      lang,
     });
   } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
     return {
       ok: false,
-      message: `Gagal mengunduh update: ${err instanceof Error ? err.message : String(err)}`,
+      message:
+        lang === 'en'
+          ? `Failed to download update: ${msg}`
+          : `Gagal mengunduh update: ${msg}`,
     };
   }
 }

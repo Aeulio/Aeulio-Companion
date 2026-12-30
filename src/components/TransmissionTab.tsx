@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { RotateCcw, Sliders, Truck } from 'lucide-react';
+import { MessageCircle, RotateCcw, Sliders, Truck } from 'lucide-react';
 import {
   GEAR_COUNT_OPTIONS,
   TRANSMISSION_TYPE_OPTIONS,
@@ -7,6 +7,7 @@ import {
 import {
   DifferentialTune,
   GearCount,
+  OptimizationState,
   TransmissionTune,
   TransmissionType,
   VehicleSetup,
@@ -26,6 +27,8 @@ interface TransmissionTabProps {
   defaults: TransmissionTune;
   differentials: DifferentialTune;
   defaultDifferentials: DifferentialTune;
+  optimization?: OptimizationState;
+  onAskMechanic?: () => void;
   onChange: (patch: Partial<TransmissionTune>) => void;
   onChangeDifferentials: (patch: Partial<DifferentialTune>) => void;
   onReset: () => void;
@@ -36,12 +39,19 @@ export function TransmissionTab({
   values,
   differentials,
   defaultDifferentials,
+  optimization,
+  onAskMechanic,
   onChange,
   onChangeDifferentials,
   onReset,
 }: TransmissionTabProps) {
   const { lang } = useI18n();
   const en = lang === 'en';
+  const optActive = Boolean(optimization?.requested);
+  const diffBand = (key: 'centerTorqueSplitPct' | 'centerPowerLockPct' | 'rearPowerLockPct') => {
+    if (!optActive) return { idealMin: undefined, idealMax: undefined };
+    return optimization?.customBands?.[key] ?? { idealMin: undefined, idealMax: undefined };
+  };
   const locale = en ? 'en-US' : 'id-ID';
   const [tireWidth, setTireWidth] = useState(245);
   const [tireAspect, setTireAspect] = useState(40);
@@ -130,19 +140,35 @@ export function TransmissionTab({
             {en ? 'Transmission & Gear Ratio Calculator' : 'Transmisi & Kalkulator Rasio Gigi Dinamis'}
           </h2>
           <p className="text-xs text-zinc-400 mt-0.5">
-            {en
-              ? 'Calculate top speed per gear and upshift RPM drop across 2–18 speeds.'
-              : 'Hitung kecepatan puncak per gigi & RPM drop pakai rumus fisika rotasi (2–18 speed).'}
+            {optActive
+              ? en
+                ? `Gear ratios and differentials tailored${optimization?.targetSummary ? ` for ${optimization.targetSummary}` : ''}.`
+                : `Rasio gigi & differential disesuaikan${optimization?.targetSummary ? ` untuk ${optimization.targetSummary}` : ''}.`
+              : en
+                ? 'Input your current gear ratios, final drive, and differential sliders. Ask Mechanic Buddy when you want target optimization.'
+                : 'Isi rasio gigi, final drive, dan differential mobil kamu sekarang. Minta Teman Mekanik kalau mau diracik sesuai target.'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onReset}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-700 bg-[#1a1a20] text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors cursor-pointer"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          {en ? 'Reset Transmission' : 'Reset Transmisi'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {!optActive && onAskMechanic && (
+            <button
+              type="button"
+              onClick={onAskMechanic}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded bg-emerald-500/15 border border-emerald-500/60 text-emerald-300 hover:bg-emerald-500 hover:text-[#101013] transition-colors cursor-pointer"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              {en ? 'Ask Mechanic for Target' : 'Minta Racikan Mekanik'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onReset}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-700 bg-[#1a1a20] text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            {en ? 'Reset Transmission' : 'Reset Transmisi'}
+          </button>
+        </div>
       </div>
 
       {/* Selector panel */}
@@ -765,7 +791,9 @@ export function TransmissionTab({
                   max={100}
                   step={1}
                   unit="%"
-                  defaultValue={defaultDifferentials.centerTorqueSplitPct}
+                  defaultValue={optActive ? defaultDifferentials.centerTorqueSplitPct : undefined}
+                  idealMin={diffBand('centerTorqueSplitPct').idealMin}
+                  idealMax={diffBand('centerTorqueSplitPct').idealMax}
                   hint={en ? 'Higher sends more torque to the rear (e.g. 65%).' : 'Makin tinggi = torsi lebih condong ke belakang (contoh: 65%).'}
                   onChange={(v) => onChangeDifferentials({ centerTorqueSplitPct: v })}
                 />
@@ -776,7 +804,9 @@ export function TransmissionTab({
                   max={100}
                   step={1}
                   unit="%"
-                  defaultValue={defaultDifferentials.centerPowerLockPct}
+                  defaultValue={optActive ? defaultDifferentials.centerPowerLockPct : undefined}
+                  idealMin={diffBand('centerPowerLockPct').idealMin}
+                  idealMax={diffBand('centerPowerLockPct').idealMax}
                   onChange={(v) => onChangeDifferentials({ centerPowerLockPct: v })}
                 />
                 <SliderControl
@@ -786,7 +816,7 @@ export function TransmissionTab({
                   max={100}
                   step={1}
                   unit="%"
-                  defaultValue={defaultDifferentials.centerCoastLockPct}
+                  defaultValue={optActive ? defaultDifferentials.centerCoastLockPct : undefined}
                   onChange={(v) => onChangeDifferentials({ centerCoastLockPct: v })}
                 />
                 <SliderControl
@@ -796,7 +826,7 @@ export function TransmissionTab({
                   max={400}
                   step={5}
                   unit="N/m"
-                  defaultValue={defaultDifferentials.centerPreloadNm}
+                  defaultValue={optActive ? defaultDifferentials.centerPreloadNm : undefined}
                   onChange={(v) => onChangeDifferentials({ centerPreloadNm: v })}
                 />
               </div>
@@ -814,7 +844,7 @@ export function TransmissionTab({
                   max={100}
                   step={1}
                   unit="%"
-                  defaultValue={defaultDifferentials.frontPowerLockPct}
+                  defaultValue={optActive ? defaultDifferentials.frontPowerLockPct : undefined}
                   onChange={(v) => onChangeDifferentials({ frontPowerLockPct: v })}
                 />
                 <SliderControl
@@ -824,7 +854,7 @@ export function TransmissionTab({
                   max={100}
                   step={1}
                   unit="%"
-                  defaultValue={defaultDifferentials.frontCoastLockPct}
+                  defaultValue={optActive ? defaultDifferentials.frontCoastLockPct : undefined}
                   onChange={(v) => onChangeDifferentials({ frontCoastLockPct: v })}
                 />
                 <SliderControl
@@ -834,7 +864,7 @@ export function TransmissionTab({
                   max={400}
                   step={5}
                   unit="N/m"
-                  defaultValue={defaultDifferentials.frontPreloadNm}
+                  defaultValue={optActive ? defaultDifferentials.frontPreloadNm : undefined}
                   onChange={(v) => onChangeDifferentials({ frontPreloadNm: v })}
                 />
               </div>
@@ -852,7 +882,9 @@ export function TransmissionTab({
                   max={100}
                   step={1}
                   unit="%"
-                  defaultValue={defaultDifferentials.rearPowerLockPct}
+                  defaultValue={optActive ? defaultDifferentials.rearPowerLockPct : undefined}
+                  idealMin={diffBand('rearPowerLockPct').idealMin}
+                  idealMax={diffBand('rearPowerLockPct').idealMax}
                   onChange={(v) => onChangeDifferentials({ rearPowerLockPct: v })}
                 />
                 <SliderControl
@@ -862,7 +894,7 @@ export function TransmissionTab({
                   max={100}
                   step={1}
                   unit="%"
-                  defaultValue={defaultDifferentials.rearCoastLockPct}
+                  defaultValue={optActive ? defaultDifferentials.rearCoastLockPct : undefined}
                   onChange={(v) => onChangeDifferentials({ rearCoastLockPct: v })}
                 />
                 <SliderControl
@@ -872,7 +904,7 @@ export function TransmissionTab({
                   max={400}
                   step={5}
                   unit="N/m"
-                  defaultValue={defaultDifferentials.rearPreloadNm}
+                  defaultValue={optActive ? defaultDifferentials.rearPreloadNm : undefined}
                   onChange={(v) => onChangeDifferentials({ rearPreloadNm: v })}
                 />
               </div>

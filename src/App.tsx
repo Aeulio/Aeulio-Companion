@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Cog,
   Compass,
@@ -38,12 +38,13 @@ import {
   DragTimeMetrics,
   GoalBaselineData,
   MainTabId,
+  OptimizationState,
   ParsedPcResult,
   PartialTuningPatch,
   TuningState,
   VehicleSetup,
 } from './types/tuning';
-import { createDefaultDragLab } from './utils/dragBenchmark';
+import { createBlankDragLab } from './utils/dragBenchmark';
 import { getGoalLabTabLabel } from './utils/goalBenchmark';
 import { evaluateMechanicAdvice } from './utils/mechanicEngine';
 import { BEAMNG_LUA_TELEMETRY_SCRIPT } from './data/telemetryScripts';
@@ -160,10 +161,13 @@ export default function App() {
     boot.initialActive?.tune ?? createDefaultPreset(DEFAULT_SETUP)
   );
   const [dragLab, setDragLab] = useState<DragLabState>(
-    boot.initialActive?.dragLab ?? createDefaultDragLab()
+    boot.initialActive?.dragLab ?? createBlankDragLab()
   );
   const [goalBaseline, setGoalBaseline] = useState<GoalBaselineData | undefined>(
     boot.initialActive?.goalBaseline
+  );
+  const [optimization, setOptimization] = useState<OptimizationState>(
+    boot.initialActive?.optimization ?? { requested: false }
   );
   const [activeTab, setActiveTab] = useState<MainTabId>(
     boot.initialActive ? getInitialTab(boot.initialActive.setup) : 'drag_lab'
@@ -175,11 +179,16 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [autoTuneEnabled, setAutoTuneEnabled] = useState(true);
   const [autoTuneLogs, setAutoTuneLogs] = useState<AutoTuneEvent[]>([]);
+  const mechanicInputRef = useRef<HTMLInputElement | null>(null);
 
   const defaults = useMemo(() => createDefaultPreset(setup), [setup]);
   const adviceList = useMemo(
-    () => evaluateMechanicAdvice(setup, tune, lang),
-    [setup, tune, lang]
+    () =>
+      evaluateMechanicAdvice(setup, tune, lang, {
+        optimizationRequested: optimization.requested,
+        customBands: optimization.customBands,
+      }),
+    [setup, tune, lang, optimization]
   );
 
   // Simpan daftar proyek garasi setiap berubah
@@ -207,6 +216,7 @@ export default function App() {
         existing.tune === tune &&
         existing.dragLab === dragLab &&
         existing.goalBaseline === goalBaseline &&
+        existing.optimization === optimization &&
         prev.activeProjectId === activeProjectId
       ) {
         return prev;
@@ -217,6 +227,7 @@ export default function App() {
         tune,
         dragLab,
         goalBaseline,
+        optimization,
         updatedAt: new Date().toISOString(),
       };
       return {
@@ -225,7 +236,7 @@ export default function App() {
         projects: upsertProject(prev.projects, updated),
       };
     });
-  }, [view, activeProjectId, setup, tune, dragLab, goalBaseline]);
+  }, [view, activeProjectId, setup, tune, dragLab, goalBaseline, optimization]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -234,12 +245,20 @@ export default function App() {
     }, 2800);
   };
 
+  const focusMechanicChat = () => {
+    const el = mechanicInputRef.current;
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    window.setTimeout(() => el.focus(), 120);
+  };
+
   const openProjectInWorkspace = (project: SavedProject) => {
     setActiveProjectId(project.id);
     setSetup(project.setup);
     setTune(project.tune);
     setDragLab(project.dragLab);
     setGoalBaseline(project.goalBaseline);
+    setOptimization(project.optimization ?? { requested: false });
     setAutoTuneLogs([]);
     setActiveTab(getInitialTab(project.setup));
     setGarage((prev) => ({
@@ -326,7 +345,8 @@ export default function App() {
         nextDragLab,
         new Date().toISOString(),
         activeProjectId,
-        mergedGoalBaseline
+        mergedGoalBaseline,
+        optimization
       );
       if (existing) {
         updated.createdAt = existing.createdAt;
@@ -338,7 +358,7 @@ export default function App() {
       }));
       openProjectInWorkspace(updated);
     } else {
-      const nextDragLab = createDefaultDragLab();
+      const nextDragLab = createBlankDragLab();
       if (dragBaseline) {
         nextDragLab.baseline = { ...dragBaseline };
       }
@@ -348,7 +368,8 @@ export default function App() {
         nextDragLab,
         undefined,
         undefined,
-        nextGoalBaseline
+        nextGoalBaseline,
+        { requested: false }
       );
       setGarage((prev) => ({
         version: 1,
@@ -385,6 +406,7 @@ export default function App() {
 
   const handleResetAll = () => {
     setTune(createDefaultPreset(setup));
+    setOptimization({ requested: false });
     showToast(t.toasts.resetAll);
   };
 
@@ -702,6 +724,8 @@ export default function App() {
                 setup={setup}
                 values={tune.suspension}
                 defaults={defaults.suspension}
+                optimization={optimization}
+                onAskMechanic={focusMechanicChat}
                 onChange={(patch) =>
                   setTune((prev) => ({
                     ...prev,
@@ -723,6 +747,8 @@ export default function App() {
                 setup={setup}
                 values={tune.alignment}
                 defaults={defaults.alignment}
+                optimization={optimization}
+                onAskMechanic={focusMechanicChat}
                 onChange={(patch) =>
                   setTune((prev) => ({
                     ...prev,
@@ -745,6 +771,8 @@ export default function App() {
                 values={tune.engine}
                 defaults={defaults.engine}
                 gearCount={tune.transmission.gearCount}
+                optimization={optimization}
+                onAskMechanic={focusMechanicChat}
                 onChange={(patch) =>
                   setTune((prev) => applyTuningPatch(prev, { engine: patch }))
                 }
@@ -769,6 +797,8 @@ export default function App() {
                 defaults={defaults.transmission}
                 differentials={tune.differentials}
                 defaultDifferentials={defaults.differentials}
+                optimization={optimization}
+                onAskMechanic={focusMechanicChat}
                 onChange={(patch) =>
                   setTune((prev) => applyTuningPatch(prev, { transmission: patch }))
                 }
@@ -797,6 +827,8 @@ export default function App() {
                 adviceList={adviceList}
                 dragLab={dragLab}
                 goalBaseline={goalBaseline}
+                optimization={optimization}
+                onAskMechanic={focusMechanicChat}
                 onChangeDragLab={setDragLab}
                 onChangeGoalBaseline={setGoalBaseline}
                 onJumpToTab={setActiveTab}
@@ -828,6 +860,11 @@ export default function App() {
               setup={setup}
               tune={tune}
               adviceList={adviceList}
+              dragBaseline={dragLab.baseline}
+              goalBaseline={goalBaseline}
+              optimization={optimization}
+              onUnlockOptimization={setOptimization}
+              inputRef={mechanicInputRef}
               onApplyPatch={handleApplyPatch}
               onApplyAll={handleApplyAllAdvice}
               onJumpToTab={setActiveTab}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Flame, RotateCcw, SlidersHorizontal, Table2, Volume2, Zap } from 'lucide-react';
-import { DecelMode, EngineTune, VehicleSetup } from '../types/tuning';
+import { Flame, MessageCircle, RotateCcw, SlidersHorizontal, Table2, Volume2, Zap } from 'lucide-react';
+import { DecelMode, EngineTune, OptimizationState, VehicleSetup } from '../types/tuning';
 import { useI18n } from '../i18n/I18nContext';
 import { FuelIgnitionMaps } from './FuelIgnitionMaps';
 import { SliderControl } from './SliderControl';
@@ -10,6 +10,8 @@ interface EngineTabProps {
   values: EngineTune;
   defaults: EngineTune;
   gearCount: number;
+  optimization?: OptimizationState;
+  onAskMechanic?: () => void;
   onChange: (patch: Partial<EngineTune>) => void;
   onReset: () => void;
 }
@@ -19,11 +21,14 @@ export function EngineTab({
   values,
   defaults,
   gearCount,
+  optimization,
+  onAskMechanic,
   onChange,
   onReset,
 }: EngineTabProps) {
   const { lang } = useI18n();
   const en = lang === 'en';
+  const optActive = Boolean(optimization?.requested);
   const isEv = setup.aspiration === 'ev';
   const isDiesel = setup.aspiration === 'diesel';
   const isBoosted =
@@ -31,8 +36,18 @@ export function EngineTab({
     setup.aspiration === 'supercharged' ||
     (isDiesel && setup.dieselHasTurbo !== false);
 
-  const afrIdealMin = isDiesel ? 16.0 : isBoosted ? 11.2 : 12.5;
-  const afrIdealMax = isDiesel ? 19.5 : isBoosted ? 12.1 : 13.2;
+  const afrIdealMin = optActive
+    ? (optimization?.customBands?.targetAfr?.idealMin ?? (isDiesel ? 16.0 : isBoosted ? 11.2 : 12.5))
+    : undefined;
+  const afrIdealMax = optActive
+    ? (optimization?.customBands?.targetAfr?.idealMax ?? (isDiesel ? 19.5 : isBoosted ? 12.1 : 13.2))
+    : undefined;
+  const timingIdealMin = optActive
+    ? (optimization?.customBands?.ignitionTimingDeg?.idealMin ?? (isDiesel ? 10 : isBoosted ? 13 : 22))
+    : undefined;
+  const timingIdealMax = optActive
+    ? (optimization?.customBands?.ignitionTimingDeg?.idealMax ?? (isDiesel ? 18 : isBoosted ? 19 : 30))
+    : undefined;
 
   const [ecuMode, setEcuMode] = useState<'simple' | 'advanced'>('simple');
   const [popPulse, setPopPulse] = useState(0);
@@ -120,19 +135,35 @@ export function EngineTab({
             {en ? 'Engine Management & RLS' : 'Engine Management (Fuel & Ignition, Exhaust, RLS)'}
           </h2>
           <p className="text-xs text-zinc-400 mt-0.5">
-            {en
-              ? 'Simple & Advanced 2D maps (AFR, Timing, Boost-by-Gear/RPM), Decel tuning, Turbo Target RPM, Afterfire, and Exhaust EQ.'
-              : 'Mode Simple & Advanced 2D Maps (AFR, Timing, Boost-by-Gear/RPM), Decel Custom, Turbo Target RPM, Afterfire & Exhaust EQ.'}
+            {optActive
+              ? en
+                ? `Showing tailored engine and boost recommendations${optimization?.targetSummary ? ` for ${optimization.targetSummary}` : ''}.`
+                : `Menampilkan rentang rekomendasi mesin & boost${optimization?.targetSummary ? ` untuk ${optimization.targetSummary}` : ''}.`
+              : en
+                ? 'Enter your current ECU, boost, and exhaust values first. Ask Mechanic Buddy when you want tailored target recommendations.'
+                : 'Masukkan angka ECU, boost, dan knalpot kamu sekarang. Chat Teman Mekanik kalau sudah siap cari target racikan.'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onReset}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-700 bg-[#1a1a20] text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors cursor-pointer"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          {en ? 'Reset Engine' : 'Reset Mesin & RLS'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {!optActive && onAskMechanic && (
+            <button
+              type="button"
+              onClick={onAskMechanic}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded bg-emerald-500/15 border border-emerald-500/60 text-emerald-300 hover:bg-emerald-500 hover:text-[#101013] transition-colors cursor-pointer"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              {en ? 'Ask Mechanic for Target' : 'Minta Racikan Mekanik'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onReset}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-zinc-700 bg-[#1a1a20] text-zinc-200 hover:border-orange-500 hover:text-orange-300 transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            {en ? 'Reset Engine' : 'Reset Mesin & RLS'}
+          </button>
+        </div>
       </div>
 
       {/* Fuel & Ignition header strip + Simple/Advanced toggle */}
@@ -221,13 +252,15 @@ export function EngineTab({
                 step={0.05}
                 decimals={2}
                 unit="AFR"
-                defaultValue={defaults.targetAfr}
+                defaultValue={optActive ? defaults.targetAfr : undefined}
                 idealMin={afrIdealMin}
                 idealMax={afrIdealMax}
                 hint={
-                  isBoosted
-                    ? (en ? 'Lower number = richer mixture and safer under high boost.' : 'Makin kecil = makin kaya (rich) & aman buat boost tinggi.')
-                    : (en ? 'Peak NA power is usually around 12.5–13.1 AFR.' : 'Optimal tenaga NA biasanya 12.5–13.1 AFR.')
+                  !optActive
+                    ? (en ? 'Lower number = richer fuel mix; higher = leaner.' : 'Makin kecil = campuran lebih kaya (rich), makin besar = lebih kering (lean).')
+                    : isBoosted
+                      ? (en ? 'Lower number = richer mixture and safer under high boost.' : 'Makin kecil = makin kaya (rich) & aman buat boost tinggi.')
+                      : (en ? 'Recommended NA power band around 12.5–13.1 AFR.' : 'Rekomendasi tenaga NA biasanya 12.5–13.1 AFR.')
                 }
                 onChange={(v) => onChange({ targetAfr: v })}
               />
@@ -239,13 +272,13 @@ export function EngineTab({
                 step={0.5}
                 decimals={1}
                 unit="°"
-                defaultValue={defaults.ignitionTimingDeg}
-                idealMin={isDiesel ? 10 : isBoosted ? 13 : 22}
-                idealMax={isDiesel ? 18 : isBoosted ? 19 : 30}
+                defaultValue={optActive ? defaults.ignitionTimingDeg : undefined}
+                idealMin={timingIdealMin}
+                idealMax={timingIdealMax}
                 hint={
                   en
-                    ? `Equals ${timingDeltaFromStock >= 0 ? '+' : ''}${timingDeltaFromStock.toFixed(1)}° from stock baseline in Fuel & Ignition.`
-                    : `Setara ${timingDeltaFromStock >= 0 ? '+' : ''}${timingDeltaFromStock.toFixed(1)}° dari baseline stock di Fuel & Ignition.`
+                    ? `Current timing vs baseline: ${timingDeltaFromStock >= 0 ? '+' : ''}${timingDeltaFromStock.toFixed(1)}°.`
+                    : `Selisih timing dari angka awal: ${timingDeltaFromStock >= 0 ? '+' : ''}${timingDeltaFromStock.toFixed(1)}°.`
                 }
                 onChange={(v) => onChange({ ignitionTimingDeg: v })}
               />
@@ -256,7 +289,7 @@ export function EngineTab({
                 max={12000}
                 step={100}
                 unit="rpm"
-                defaultValue={defaults.rpmLimit}
+                defaultValue={optActive ? defaults.rpmLimit : undefined}
                 onChange={(v) => onChange({ rpmLimit: v })}
               />
               <SliderControl
@@ -267,8 +300,8 @@ export function EngineTab({
                 step={0.01}
                 decimals={2}
                 unit="s"
-                defaultValue={defaults.rpmCutTime}
-                hint={en ? 'Keep short (0.03–0.05 s) for a crisp limiter bounce.' : 'Pendek (0.03–0.05 s) buat limiter rapat & cepat.'}
+                defaultValue={optActive ? defaults.rpmCutTime : undefined}
+                hint={en ? 'Shorter time = faster limiter bounce.' : 'Makin pendek = pantulan limiter makin rapat & cepat.'}
                 onChange={(v) => onChange({ rpmCutTime: v })}
               />
             </div>
@@ -308,7 +341,7 @@ export function EngineTab({
                     step={0.01}
                     decimals={2}
                     unit="Bar"
-                    defaultValue={defaults.boostCutBar}
+                    defaultValue={optActive ? defaults.boostCutBar : undefined}
                     hint={en ? 'Set at least 0.30 Bar above your highest boost-by-gear value.' : 'Set minimal 0.30 Bar di atas puncak boost-by-gear.'}
                     onChange={(v) => onChange({ boostCutBar: v })}
                   />
@@ -320,7 +353,7 @@ export function EngineTab({
                     step={0.5}
                     decimals={1}
                     unit="psi"
-                    defaultValue={defaults.wastegatePsi}
+                    defaultValue={optActive ? defaults.wastegatePsi : undefined}
                     onChange={(v) => onChange({ wastegatePsi: v })}
                   />
                   <SliderControl
@@ -330,7 +363,7 @@ export function EngineTab({
                     max={180000}
                     step={1000}
                     unit="rpm"
-                    defaultValue={defaults.turboTargetRpm}
+                    defaultValue={optActive ? defaults.turboTargetRpm : undefined}
                     hint={en ? 'Match the spool target in your BeamNG turbo mod (e.g. 20000 rpm).' : 'Sesuaikan spool target pada mod Turbo BeamNG (contoh: 20000 rpm).'}
                     onChange={(v) => onChange({ turboTargetRpm: v })}
                   />
@@ -342,7 +375,7 @@ export function EngineTab({
                     step={0.01}
                     decimals={2}
                     unit=""
-                    defaultValue={defaults.maxAntiLagPower}
+                    defaultValue={optActive ? defaults.maxAntiLagPower : undefined}
                     hint={en ? `App scale 0.00–1.00 (≈ ${antiLagModSec} s on RLS sliders using seconds).` : `Skala app 0.00–1.00 (≈ ${antiLagModSec} s pada slider RLS yang memakai satuan s).`}
                     onChange={(v) => onChange({ maxAntiLagPower: v })}
                   />

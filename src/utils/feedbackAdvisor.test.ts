@@ -43,6 +43,8 @@ test('parses turbo lag and pops/bangs complaints', () => {
   assert.ok(res.patch?.engine?.afterfireInstantAmt! >= 60);
 });
 
+import { evaluateMechanicAdvice } from './mechanicEngine';
+
 test('handles launch wheelspin on AWD drag build', () => {
   const setup = {
     carName: 'Sunburst Drag',
@@ -60,3 +62,61 @@ test('handles launch wheelspin on AWD drag build', () => {
   assert.equal(res.patch?.suspension?.tirePressureFront, 23.5);
   assert.equal(res.patch?.suspension?.tirePressureRear, 20.5);
 });
+
+test('unlocks multi-tab optimization and cross-checks 9.149s baseline toward 8.5s target without em-dashes', () => {
+  const setup = {
+    carName: 'Ibishu Yoru Roller',
+    aspiration: 'turbo' as const,
+    drivetrain: 'awd' as const,
+    goal: 'drag' as const,
+    dataSource: 'manual' as const,
+  };
+  const tune = createDefaultPreset(setup);
+  const res = analyzeUserFeedback('optimalin dong aku mau ngejar 8.5 second', setup, tune, 'id', {
+    dragBaseline: {
+      quarterMileSec: 9.149,
+      trapSpeedKmh: 239.164,
+      sixtyFtSec: 1.318,
+      zeroToHundredSec: 0,
+    },
+    optimizationRequested: false,
+  });
+
+  assert.equal(res.unlockOptimization?.requested, true);
+  assert.ok(res.unlockOptimization?.customBands?.springFront);
+  assert.ok(res.unlockOptimization?.customBands?.targetAfr);
+  assert.ok(res.unlockOptimization?.customBands?.ignitionTimingDeg);
+  assert.ok(res.unlockOptimization?.customBands?.centerTorqueSplitPct);
+  assert.ok(res.patch?.suspension);
+  assert.ok(res.patch?.alignment);
+  assert.ok(res.patch?.engine);
+  assert.ok(res.patch?.differentials);
+  assert.ok(res.crossCheckNotes && res.crossCheckNotes.length > 0);
+  const combinedText = [res.reply, ...(res.crossCheckNotes ?? [])].join('\n');
+  assert.ok(combinedText.includes('9.149'));
+  assert.ok(combinedText.includes('8.50'));
+  assert.equal(combinedText.includes('—'), false);
+});
+
+test('evaluateMechanicAdvice skips preset guesses before optimization is requested but still flags safety hazards', () => {
+  const setup = {
+    carName: 'Input Car',
+    aspiration: 'turbo' as const,
+    drivetrain: 'awd' as const,
+    goal: 'drag' as const,
+    dataSource: 'manual' as const,
+  };
+  const tune = createDefaultPreset(setup);
+  tune.suspension.springFront = 120000;
+  tune.engine.boostOverride = true;
+  tune.engine.boostByGear = [1.4, 1.8, 2.0, 2.0, 2.0, 2.0];
+  tune.engine.boostCutBar = 1.5; // hazard below 2.0 Bar target boost
+
+  const unoptimized = evaluateMechanicAdvice(setup, tune, 'id', {
+    optimizationRequested: false,
+  });
+  assert.ok(!unoptimized.some((a) => a.id === 'overall-optimal'));
+  assert.ok(!unoptimized.some((a) => a.id === 'spring-front-stiff'));
+  assert.ok(unoptimized.some((a) => a.id === 'boost-cut-too-close' && a.severity === 'critical'));
+});
+

@@ -234,6 +234,58 @@ export interface MechanicAdvice {
   patch?: PartialTuningPatch;
 }
 
+export interface RangeBand {
+  min: number;
+  max: number;
+  idealMin: number;
+  idealMax: number;
+}
+
+export interface GoalTargetBands {
+  springFront: RangeBand;
+  springRear: RangeBand;
+  bumpFront: RangeBand;
+  bumpRear: RangeBand;
+  reboundFront: RangeBand;
+  reboundRear: RangeBand;
+  heightFront: RangeBand;
+  heightRear: RangeBand;
+  tirePressureFront: RangeBand;
+  tirePressureRear: RangeBand;
+  camberFront: RangeBand;
+  camberRear: RangeBand;
+  casterFront: RangeBand;
+  toeAdjustFront: RangeBand;
+  toeAdjustRear: RangeBand;
+  brakeBiasFrontPct: RangeBand;
+  brakeForcePct: RangeBand;
+}
+
+export type OptimizationBandKey =
+  | keyof GoalTargetBands
+  | 'targetAfr'
+  | 'ignitionTimingDeg'
+  | 'centerTorqueSplitPct'
+  | 'centerPowerLockPct'
+  | 'rearPowerLockPct';
+
+export interface CarOptimizationBand {
+  idealMin: number;
+  idealMax: number;
+}
+
+export type CustomOptimizationBands = Partial<
+  Record<OptimizationBandKey, CarOptimizationBand>
+>;
+
+export interface OptimizationState {
+  requested: boolean;
+  targetSummary?: string;
+  targetQuarterMileSec?: number;
+  customBands?: CustomOptimizationBands;
+  updatedAt?: string;
+}
+
 export interface GearCalcRow {
   gearLabel: string;
   gearNumber: number;

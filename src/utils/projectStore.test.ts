@@ -120,3 +120,17 @@ test('formatRelativeTimeId formats Indonesian relative timestamps', () => {
   assert.equal(formatRelativeTimeId('2026-12-29T09:00:00.000Z', now), '3 jam lalu');
   assert.equal(formatRelativeTimeId('2026-12-28T11:00:00.000Z', now), 'Kemarin');
 });
+
+test('new projects default to blank 0 drag timeslip and unoptimized state', () => {
+  const proj = createProjectRecord({
+    carName: 'Ibishu Yoru Roller',
+    aspiration: 'turbo',
+    drivetrain: 'awd',
+    goal: 'drag',
+    dataSource: 'manual',
+  });
+  assert.equal(proj.dragLab.baseline.quarterMileSec, 0);
+  assert.equal(proj.dragLab.baseline.trapSpeedKmh, 0);
+  assert.equal(proj.optimization?.requested, false);
+});
+

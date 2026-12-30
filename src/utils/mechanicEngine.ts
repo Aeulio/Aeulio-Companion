@@ -1,5 +1,7 @@
 import { getGoalTargetBands } from '../data/presets';
 import {
+  CustomOptimizationBands,
+  GoalTargetBands,
   MechanicAdvice,
   TuningState,
   VehicleSetup,
@@ -7,6 +9,11 @@ import {
 import { calcRpmAtSpeed, BAR_TO_PSI } from './physics';
 
 type EngineLang = 'en' | 'id';
+
+export interface MechanicEvalOptions {
+  optimizationRequested?: boolean;
+  customBands?: CustomOptimizationBands;
+}
 
 function formatNum(val: number, decimals = 0, lang: EngineLang = 'id'): string {
   return val.toLocaleString(lang === 'en' ? 'en-US' : 'id-ID', {
@@ -47,13 +54,41 @@ function goalLabel(goal: VehicleSetup['goal'], lang: EngineLang): string {
 export function evaluateMechanicAdvice(
   setup: VehicleSetup,
   tune: TuningState,
-  lang: EngineLang = 'id'
+  lang: EngineLang = 'id',
+  options?: MechanicEvalOptions
 ): MechanicAdvice[] {
   const en = lang === 'en';
+  const optimizationRequested = options?.optimizationRequested ?? true;
+  const customBands = options?.customBands;
   const fixLbl = en ? 'Apply Fix' : 'Terapkan Saran Mekanik';
   const fmt = (v: number, d = 0) => formatNum(v, d, lang);
   const advice: MechanicAdvice[] = [];
-  const bands = getGoalTargetBands(setup.goal, setup.drivetrain);
+  const baseBands = getGoalTargetBands(setup.goal, setup.drivetrain);
+  const mergeBand = <K extends keyof GoalTargetBands>(key: K) => {
+    const custom = customBands?.[key];
+    return custom
+      ? { ...baseBands[key], idealMin: custom.idealMin, idealMax: custom.idealMax }
+      : baseBands[key];
+  };
+  const bands: GoalTargetBands = {
+    springFront: mergeBand('springFront'),
+    springRear: mergeBand('springRear'),
+    bumpFront: mergeBand('bumpFront'),
+    bumpRear: mergeBand('bumpRear'),
+    reboundFront: mergeBand('reboundFront'),
+    reboundRear: mergeBand('reboundRear'),
+    heightFront: mergeBand('heightFront'),
+    heightRear: mergeBand('heightRear'),
+    tirePressureFront: mergeBand('tirePressureFront'),
+    tirePressureRear: mergeBand('tirePressureRear'),
+    camberFront: mergeBand('camberFront'),
+    camberRear: mergeBand('camberRear'),
+    casterFront: mergeBand('casterFront'),
+    toeAdjustFront: mergeBand('toeAdjustFront'),
+    toeAdjustRear: mergeBand('toeAdjustRear'),
+    brakeBiasFrontPct: mergeBand('brakeBiasFrontPct'),
+    brakeForcePct: mergeBand('brakeForcePct'),
+  };
   const { suspension: sus, alignment: aln, differentials: diff, engine: eng, transmission: tr } = tune;
   const gText = goalLabel(setup.goal, lang);
   const isBoosted =
@@ -62,6 +97,63 @@ export function evaluateMechanicAdvice(
     (setup.aspiration === 'diesel' && setup.dieselHasTurbo !== false);
   const isEv = setup.aspiration === 'ev';
   const isDiesel = setup.aspiration === 'diesel';
+
+  // Before the user asks Mechanic Buddy to optimize for their car & target,
+  // only flag hard physical safety hazards (do not guess "Optimal" or subjective bands).
+  if (!optimizationRequested) {
+    if (!isEv) {
+      if (!isDiesel && isBoosted && eng.targetAfr > 13.4) {
+        advice.push({
+          id: 'afr-lean-boost',
+          severity: 'critical',
+          category: 'engine',
+          title: en ? 'AFR dangerously lean under boost' : 'AFR terlalu kering (bahaya untuk boost)',
+          message: en
+            ? `Target AFR ${eng.targetAfr.toFixed(1)} runs dangerously hot under boost and risks knock. Richen to 11.4–12.0.`
+            : `Target AFR ${eng.targetAfr.toFixed(1)} terlalu kering dan rawan knocking saat boost masuk. Tebalkan ke 11.4–12.0.`,
+          currentText: `${eng.targetAfr.toFixed(1)} AFR`,
+          targetText: '11.6 AFR',
+          fixLabel: fixLbl,
+          patch: { engine: { targetAfr: 11.6 } },
+        });
+      }
+      if (!isDiesel && isBoosted && eng.ignitionTimingDeg > 26) {
+        advice.push({
+          id: 'timing-too-advanced',
+          severity: 'critical',
+          category: 'engine',
+          title: en ? 'Ignition timing too advanced for boost' : 'Ignition timing terlalu maju saat boost',
+          message: en
+            ? `${eng.ignitionTimingDeg.toFixed(1)}° risks detonation under boost. Pull back into 14°–18°.`
+            : `Timing ${eng.ignitionTimingDeg.toFixed(1)}° berisiko detonasi saat boost masuk. Mundurkan ke 14°–18°.`,
+          currentText: `${eng.ignitionTimingDeg.toFixed(1)}°`,
+          targetText: '16.0°',
+          fixLabel: fixLbl,
+          patch: { engine: { ignitionTimingDeg: 16 } },
+        });
+      }
+      if (isBoosted && eng.boostOverride && eng.boostByGear.length > 0) {
+        const maxGearBoost = Math.max(...eng.boostByGear);
+        if (maxGearBoost >= eng.boostCutBar - 0.1) {
+          const safeCut = Number((maxGearBoost + 0.35).toFixed(2));
+          advice.push({
+            id: 'boost-cut-too-close',
+            severity: 'critical',
+            category: 'engine',
+            title: en ? 'Boost cut too close to target' : 'Boost Cut terlalu dekat dengan target boost',
+            message: en
+              ? `Peak boost ${maxGearBoost.toFixed(2)} Bar is brushing the ${eng.boostCutBar.toFixed(2)} Bar cut limit. Raise cut to ${safeCut.toFixed(2)} Bar to prevent fuel cut.`
+              : `Boost puncak ${maxGearBoost.toFixed(2)} Bar terlalu mepet dengan Boost Cut ${eng.boostCutBar.toFixed(2)} Bar. Naikkan ke ${safeCut.toFixed(2)} Bar agar tidak nyendat.`,
+            currentText: `${eng.boostCutBar.toFixed(2)} Bar`,
+            targetText: `${safeCut.toFixed(2)} Bar`,
+            fixLabel: fixLbl,
+            patch: { engine: { boostCutBar: safeCut } },
+          });
+        }
+      }
+    }
+    return advice;
+  }
 
   // 1. FRONT SPRING RATE
   const sfIdealMid = Math.round(
@@ -637,12 +729,12 @@ export function evaluateMechanicAdvice(
       id: 'overall-optimal',
       severity: 'optimal',
       category: 'suspension',
-      title: en ? 'Setup looks balanced and ready' : 'Setup mobil sudah seimbang dan siap uji',
+      title: en ? 'Target checks passed' : 'Target ceklis terpenuhi',
       message: en
-        ? `Core targets for ${setup.drivetrain.toUpperCase()} ${gText} are inside the safe range. Take it out in BeamNG or open Live Telemetry to fine-tune further.`
-        : `Angka utama untuk ${gText} (${setup.drivetrain.toUpperCase()}) berada di rentang aman. Silakan uji di BeamNG atau pantau Live Telemetry untuk setelan lebih presisi.`,
-      currentText: en ? 'Balanced' : 'Seimbang',
-      targetText: 'Optimal',
+        ? `Settings for ${setup.drivetrain.toUpperCase()} ${gText} match your active target bands. Test it in BeamNG or adjust if you want a new target.`
+        : `Setelan untuk ${gText} (${setup.drivetrain.toUpperCase()}) sudah masuk rentang target yang diminta. Uji di BeamNG atau chat lagi kalau targetnya mau dinaikkan.`,
+      currentText: en ? 'On target' : 'Sesuai target',
+      targetText: en ? 'Recommended' : 'Rekomendasi',
     });
   }
 

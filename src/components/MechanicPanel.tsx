@@ -14,8 +14,11 @@ import {
 import {
   AdviceCategory,
   AutoTuneEvent,
+  DragTimeMetrics,
+  GoalBaselineData,
   MainTabId,
   MechanicAdvice,
+  OptimizationState,
   PartialTuningPatch,
   TuningState,
   VehicleSetup,
@@ -30,6 +33,11 @@ interface MechanicPanelProps {
   setup: VehicleSetup;
   tune: TuningState;
   adviceList: MechanicAdvice[];
+  dragBaseline?: DragTimeMetrics;
+  goalBaseline?: GoalBaselineData;
+  optimization?: OptimizationState;
+  onUnlockOptimization?: (next: OptimizationState) => void;
+  inputRef?: React.RefObject<HTMLInputElement | null>;
   onApplyPatch: (patch: PartialTuningPatch, label: string) => void;
   onApplyAll: () => void;
   onJumpToTab?: (tab: MainTabId) => void;
@@ -95,6 +103,11 @@ export function MechanicPanel({
   setup,
   tune,
   adviceList,
+  dragBaseline,
+  goalBaseline,
+  optimization,
+  onUnlockOptimization,
+  inputRef,
   onApplyPatch,
   onApplyAll,
   onJumpToTab,
@@ -114,11 +127,12 @@ export function MechanicPanel({
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const typingTimerRef = useRef<number | null>(null);
 
+  const isOptimized = Boolean(optimization?.requested);
   const criticalCount = adviceList.filter((a) => a.severity === 'critical').length;
   const warningCount = adviceList.filter((a) => a.severity === 'warning').length;
   const issueTotal = criticalCount + warningCount;
   const fixableCount = adviceList.filter((a) => a.patch !== undefined).length;
-  const allOptimal = issueTotal === 0;
+  const allOptimal = isOptimized && issueTotal === 0;
 
   const visible =
     filter === 'issues'
@@ -156,13 +170,21 @@ export function MechanicPanel({
     setFeedbackInput('');
     setIsTyping(true);
 
-    const rec = analyzeUserFeedback(trimmed, setup, tune, lang);
+    const rec = analyzeUserFeedback(trimmed, setup, tune, lang, {
+      dragBaseline,
+      goalBaseline,
+      optimizationRequested: isOptimized,
+    });
 
     if (typingTimerRef.current) {
       window.clearTimeout(typingTimerRef.current);
     }
 
     typingTimerRef.current = window.setTimeout(() => {
+      if (rec.unlockOptimization && onUnlockOptimization) {
+        onUnlockOptimization(rec.unlockOptimization);
+      }
+
       const replyLead =
         rec.matchedTopics.length > 0
           ? en
@@ -196,13 +218,21 @@ export function MechanicPanel({
     );
   };
 
-  const greetingText = allOptimal
-    ? en
-      ? `Hey! Just looked over your ${setup.carName}, and everything is sitting right where it should be. Take it out for a run and let me know if anything feels off.`
-      : `Halo Bos! Barusan aku cek setelan ${setup.carName} kamu dan semuanya udah pas. Coba gas dulu di jalan, nanti kabari aja di sini kalau ada rasa yang kurang enak.`
-    : en
-      ? `Hey! I checked your ${setup.carName} and spotted ${issueTotal} ${issueTotal === 1 ? 'thing' : 'things'} worth tweaking. Want me to apply them now, or tell me how it handles first?`
-      : `Halo Bos! Aku baru cek ${setup.carName} kamu dan ada ${issueTotal} bagian yang masih bisa dirapikan. Mau langsung aku pasangin sekarang, atau cerita dulu keluhan mobilnya?`;
+  const greetingText = !isOptimized
+    ? issueTotal > 0
+      ? en
+        ? `Hey! Before optimizing ${setup.carName}, please enter your real car settings across the tabs (and baseline timeslip if you have one). I also noticed ${issueTotal} safety ${issueTotal === 1 ? 'warning' : 'warnings'} to check first. Once ready, tell me your target here (for example: "Optimize for an 8.5s 1/4 mile").`
+        : `Halo Bos! Isi dulu angka asli ${setup.carName} kamu di tiap tab (plus catatan timeslip kalau ada). Aku juga lihat ada ${issueTotal} catatan keamanan yang perlu dicek dulu. Kalau datanya udah masuk, langsung bilang target kamu di sini (misal: "Optimalin dong mau ngejar 8.5 detik").`
+      : en
+        ? `Hey! Enter your current ${setup.carName} setup numbers in Suspension, Alignment, Engine, and Transmission (plus your baseline timeslip in the Lab tab). When you are ready, tell me your target here and I will cross-check the car and build custom recommendations for every slider.`
+        : `Halo Bos! Masukin dulu angka setelan ${setup.carName} kamu di tab Suspensi, Alignment, Mesin, dan Transmisi (plus catatan waktu di tab Lab kalau ada). Kalau udah siap, ketik target kamu di sini nanti aku crosscheck dan kasih rekomendasi khusus ke semua slider.`
+    : allOptimal
+      ? en
+        ? `Everything on your ${setup.carName} now matches your requested target${optimization?.targetSummary ? ` (${optimization.targetSummary})` : ''}. Take it out for a test pass and tell me if anything still needs adjusting.`
+        : `Setelan ${setup.carName} kamu sekarang udah sesuai target yang diminta${optimization?.targetSummary ? ` (${optimization.targetSummary})` : ''}. Coba gas dulu di jalan, kabari aja di sini kalau ada yang mau dipoles lagi.`
+      : en
+        ? `I cross-checked your ${setup.carName} against your target${optimization?.targetSummary ? ` (${optimization.targetSummary})` : ''} and found ${issueTotal} ${issueTotal === 1 ? 'parameter' : 'parameters'} outside the recommended window. Want me to apply them now, or tell me how it handles first?`
+        : `Aku udah crosscheck ${setup.carName} kamu buat target${optimization?.targetSummary ? ` (${optimization.targetSummary})` : ''} dan ada ${issueTotal} bagian di luar rentang rekomendasi. Mau langsung diterapin sekarang, atau cerita dulu keluhan mobilnya?`;
 
   return (
     <aside
@@ -294,7 +324,7 @@ export function MechanicPanel({
                 <div className="bg-[#1a1a21] border border-zinc-800 rounded-2xl rounded-bl-sm px-3.5 py-2.5 text-xs text-zinc-200 leading-relaxed shadow-sm">
                   <p>{greetingText}</p>
 
-                  {!allOptimal && (
+                  {issueTotal > 0 && (
                     <div className="mt-2.5 pt-2.5 border-t border-zinc-800/90 flex flex-wrap items-center gap-1.5">
                       {fixableCount > 0 && (
                         <button
@@ -383,6 +413,19 @@ export function MechanicPanel({
                   <div className="max-w-[88%] space-y-1">
                     <div className="bg-[#1a1a21] border border-zinc-700/80 rounded-2xl rounded-bl-sm px-3.5 py-2.5 text-xs text-zinc-200 leading-relaxed space-y-2.5 shadow-sm">
                       <p>{msg.text}</p>
+
+                      {rec?.crossCheckNotes && rec.crossCheckNotes.length > 0 && (
+                        <div className="rounded-md bg-[#121217] border border-zinc-800/90 px-2.5 py-2 space-y-1 text-[11px] text-zinc-300">
+                          <div className="text-[10px] font-mono uppercase tracking-wider text-orange-400">
+                            {en ? 'Cross-Check' : 'Hasil Crosscheck'}
+                          </div>
+                          {rec.crossCheckNotes.map((note, idx) => (
+                            <p key={idx} className="leading-relaxed text-zinc-300">
+                              • {note}
+                            </p>
+                          ))}
+                        </div>
+                      )}
 
                       {rec && rec.changes.length > 0 && (
                         <div className="pt-2 border-t border-zinc-800 space-y-1 font-mono tabular-nums text-[11px]">
@@ -480,6 +523,7 @@ export function MechanicPanel({
                 {t.mechanic.feedbackLabel}
               </label>
               <input
+                ref={inputRef}
                 id="mechanic-feedback-input"
                 type="text"
                 value={feedbackInput}
@@ -589,8 +633,12 @@ export function MechanicPanel({
           )}
 
           {visible.length === 0 ? (
-            <div className="py-8 text-center text-xs text-zinc-400">
-              {t.mechanic.emptyIssues}
+            <div className="py-8 text-center text-xs text-zinc-400 leading-relaxed px-2">
+              {!isOptimized
+                ? en
+                  ? 'No target optimization requested yet and zero safety hazards found. Enter your car data first, then ask Mechanic Buddy for a target setup.'
+                  : 'Belum ada target optimasi dan tidak ada bahaya keamanan. Isi dulu data mobil kamu, lalu minta racikan target ke Teman Mekanik.'
+                : t.mechanic.emptyIssues}
             </div>
           ) : (
             visible.map((item) => {

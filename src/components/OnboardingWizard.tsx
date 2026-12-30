@@ -78,18 +78,16 @@ export function OnboardingWizard({
   const [dataSource, setDataSource] = useState<DataSourceType>(initialSetup.dataSource);
 
   const [dragBaseline, setDragBaseline] = useState<DragTimeMetrics & { notes: string }>(() => ({
-    quarterMileSec: initialDragBaseline?.quarterMileSec ?? 10.65,
-    trapSpeedKmh: initialDragBaseline?.trapSpeedKmh ?? 214,
-    sixtyFtSec: initialDragBaseline?.sixtyFtSec ?? 1.76,
-    eighthMileSec: initialDragBaseline?.eighthMileSec ?? 6.82,
-    eighthSpeedKmh: initialDragBaseline?.eighthSpeedKmh ?? 168,
-    threeThirtyFtSec: initialDragBaseline?.threeThirtyFtSec ?? 4.45,
-    thousandFtSec: initialDragBaseline?.thousandFtSec ?? 8.89,
-    reactionTimeSec: initialDragBaseline?.reactionTimeSec ?? 0.35,
+    quarterMileSec: initialDragBaseline?.quarterMileSec ?? 0,
+    trapSpeedKmh: initialDragBaseline?.trapSpeedKmh ?? 0,
+    sixtyFtSec: initialDragBaseline?.sixtyFtSec ?? 0,
+    eighthMileSec: initialDragBaseline?.eighthMileSec ?? 0,
+    eighthSpeedKmh: initialDragBaseline?.eighthSpeedKmh ?? 0,
+    threeThirtyFtSec: initialDragBaseline?.threeThirtyFtSec ?? 0,
+    thousandFtSec: initialDragBaseline?.thousandFtSec ?? 0,
+    reactionTimeSec: initialDragBaseline?.reactionTimeSec ?? 0,
     zeroToHundredSec: initialDragBaseline?.zeroToHundredSec ?? 0,
-    notes:
-      initialDragBaseline?.notes ??
-      (lang === 'en' ? 'Initial baseline before tuning' : 'Baseline awal sebelum tuning'),
+    notes: initialDragBaseline?.notes ?? '',
   }));
 
   const [trackBaseline, setTrackBaseline] = useState<TrackBaselineMetrics>(() => ({

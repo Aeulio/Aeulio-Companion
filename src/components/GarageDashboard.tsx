@@ -10,6 +10,7 @@ import {
   Plus,
   Search,
   Settings,
+  Sliders,
   Trash2,
   Wand2,
   Wrench,
@@ -240,7 +241,11 @@ export function GarageDashboard({
           <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {filteredProjects.map((project) => {
               const isLastActive = project.id === activeProjectId;
-              const advice = evaluateMechanicAdvice(project.setup, project.tune, lang);
+              const isOptimized = Boolean(project.optimization?.requested);
+              const advice = evaluateMechanicAdvice(project.setup, project.tune, lang, {
+                optimizationRequested: isOptimized,
+                customBands: project.optimization?.customBands,
+              });
               const issuesCount = advice.filter(
                 (a) => a.severity === 'critical' || a.severity === 'warning'
               ).length;
@@ -285,7 +290,12 @@ export function GarageDashboard({
                         </p>
                       </div>
 
-                      {issuesCount === 0 ? (
+                      {issuesCount === 0 && !isOptimized ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 whitespace-nowrap shrink-0">
+                          <Sliders className="w-3.5 h-3.5" />
+                          {t.garageView.inputMode}
+                        </span>
+                      ) : issuesCount === 0 ? (
                         <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-400 whitespace-nowrap shrink-0">
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           {t.garageView.optimal}
