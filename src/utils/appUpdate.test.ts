@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  checkGithubUpdateWeb,
   compareSemver,
   evaluateUpdateAvailability,
   extractInstallerAsset,
   isAllowedGithubUrl,
+  localizeUpdateMessage,
   parseReleaseMeta,
   stripReleaseMeta,
 } from './appUpdate';
@@ -135,4 +137,62 @@ test('isAllowedGithubUrl mengizinkan repo resmi & alias lama, menolak URL asing/
     isAllowedGithubUrl('https://evil.com/Aeulio/Aeulio-Companion/app.exe'),
     false
   );
+});
+
+test('localizeUpdateMessage & checkGithubUpdateWeb mengikuti bahasa EN vs ID', async () => {
+  const sampleAvailable = {
+    status: 'update_available' as const,
+    currentVersion: '1.1.3',
+    latestVersion: '1.1.4',
+    commitSha: '627e32c',
+    runNumber: 16,
+    message: 'Update baru tersedia: v1.1.4 (build #16 · 627e32c)',
+  };
+  assert.equal(
+    localizeUpdateMessage(sampleAvailable, 'en'),
+    'New update available: v1.1.4 (build #16 · 627e32c)!'
+  );
+  assert.equal(
+    localizeUpdateMessage(sampleAvailable, 'id'),
+    'Update baru tersedia: v1.1.4 (build #16 · 627e32c)!'
+  );
+
+  const sampleUpToDate = {
+    status: 'up_to_date' as const,
+    currentVersion: '1.1.3',
+    message: 'Aplikasi sudah versi paling baru (v1.1.3).',
+  };
+  assert.equal(
+    localizeUpdateMessage(sampleUpToDate, 'en'),
+    'App is already up to date (v1.1.3).'
+  );
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        tag_name: 'latest',
+        name: 'BeamNG RLS Mechanic Companion v1.1.3',
+        body: '<!-- rls-meta: version=1.1.3;sha=627e32c;run=16 -->',
+        assets: [
+          {
+            name: 'BeamNG.RLS.Mechanic.Companion_1.1.3_x64-setup.exe',
+            browser_download_url:
+              'https://github.com/Aeulio/Aeulio-Companion/releases/download/latest/BeamNG.RLS.Mechanic.Companion_1.1.3_x64-setup.exe',
+          },
+        ],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    )) as typeof fetch;
+  try {
+    const enRes = await checkGithubUpdateWeb('1.1.3', '0c9e99a', 14, 'en');
+    assert.equal(enRes.status, 'update_available');
+    assert.equal(enRes.message, 'New update available: v1.1.3 (build #16 · 627e32c)!');
+
+    const idRes = await checkGithubUpdateWeb('1.1.3', '0c9e99a', 14, 'id');
+    assert.equal(idRes.status, 'update_available');
+    assert.equal(idRes.message, 'Update baru tersedia: v1.1.3 (build #16 · 627e32c)!');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });

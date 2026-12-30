@@ -17,6 +17,7 @@ import {
   GITHUB_RELEASES_URL,
   GITHUB_REPO,
   UpdateCheckResult,
+  localizeUpdateMessage,
 } from '../utils/appUpdate';
 import {
   checkGithubUpdate,
@@ -72,7 +73,7 @@ export function UpdateModal({ onClose }: UpdateModalProps) {
   const handleCheck = async () => {
     setChecking(true);
     setInstallMessage(null);
-    const res = await checkGithubUpdate(APP_VERSION, BUILD_SHA, BUILD_RUN);
+    const res = await checkGithubUpdate(APP_VERSION, BUILD_SHA, BUILD_RUN, lang);
     setResult(res);
     setChecking(false);
   };
@@ -212,7 +213,9 @@ export function UpdateModal({ onClose }: UpdateModalProps) {
                           ? t.updateModal.restricted
                           : t.updateModal.failed}
                   </div>
-                  <p className="text-zinc-300 leading-relaxed">{result.message}</p>
+                  <p className="text-zinc-300 leading-relaxed">
+                    {localizeUpdateMessage(result, lang)}
+                  </p>
                   {(publishedLabel || result.runNumber || result.commitSha) && (
                     <p className="text-[11px] font-mono text-zinc-400">
                       {result.runNumber ? `Build #${result.runNumber}` : ''}

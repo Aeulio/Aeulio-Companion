@@ -910,17 +910,125 @@ export function TelemetryTab({
             </div>
           </div>
         ) : (
-          <div className="cockpit-well border border-dashed border-zinc-700 px-4 py-3 text-center text-xs text-zinc-400">
-            {en ? (
-              <>
-                Waiting for 4-corner wheel data from BeamNG. Enable OutGauge &{' '}
-                <code className="font-mono text-orange-300">rls_telemetry_sender.lua</code> (in Settings) and drive in BeamNG to stream live suspension travel, shock velocity, and slip.
-              </>
+          <div
+            className="cockpit-well border border-dashed border-zinc-700 px-4 py-3.5 text-xs space-y-2"
+            data-testid="wheel-telemetry-empty-state"
+          >
+            {inDesktopApp ? (
+              (() => {
+                const ogPkts = nativeStatus?.outgaugePackets ?? 0;
+                const luaPkts = nativeStatus?.extendedPackets ?? 0;
+                const title =
+                  luaPkts > 0
+                    ? en
+                      ? `Lua UDP (4446) is connected (${luaPkts} pkt), waiting for FL/FR/RL/RR wheel data.`
+                      : `Lua UDP (4446) sudah masuk (${luaPkts} pkt), menunggu nama roda FL/FR/RL/RR.`
+                    : ogPkts > 0
+                      ? en
+                        ? `OutGauge (4444) is live (${ogPkts} pkt), but rls_telemetry_sender.lua (4446) has sent 0 packets.`
+                        : `OutGauge (4444) sudah aktif (${ogPkts} pkt), tapi rls_telemetry_sender.lua (4446) masih 0 paket.`
+                      : en
+                        ? 'No UDP packets received from BeamNG yet (4444: 0 · 4446: 0).'
+                        : 'Belum ada paket UDP dari BeamNG yang masuk (4444: 0 · 4446: 0).';
+
+                return (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span
+                        className={`font-semibold ${
+                          luaPkts > 0
+                            ? 'text-emerald-300'
+                            : ogPkts > 0
+                              ? 'text-amber-300'
+                              : 'text-zinc-200'
+                        }`}
+                      >
+                        {title}
+                      </span>
+                      {onOpenSettings && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenSettings('lua')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-medium border border-zinc-700 text-zinc-200 hover:border-orange-500 hover:text-orange-300 cursor-pointer"
+                        >
+                          <Settings className="w-3 h-3" />
+                          {en ? 'Check Lua Setup' : 'Cek Setelan Lua'}
+                        </button>
+                      )}
+                    </div>
+                    <ol className="list-decimal list-inside space-y-1 text-[11px] text-zinc-400">
+                      {ogPkts === 0 && (
+                        <li>
+                          {en ? (
+                            <>
+                              In BeamNG: open <strong className="text-zinc-200">Options → Other → Protocols</strong>, enable <strong className="text-zinc-200">OutGauge</strong> (<code className="font-mono text-zinc-300">127.0.0.1</code>, port <code className="font-mono text-zinc-300">4444</code>).
+                            </>
+                          ) : (
+                            <>
+                              Di BeamNG: buka <strong className="text-zinc-200">Options → Other → Protocols</strong>, nyalakan <strong className="text-zinc-200">OutGauge</strong> (<code className="font-mono text-zinc-300">127.0.0.1</code>, port <code className="font-mono text-zinc-300">4444</code>).
+                            </>
+                          )}
+                        </li>
+                      )}
+                      {luaPkts === 0 && (
+                        <>
+                          <li>
+                            {en ? (
+                              <>
+                                Verify <code className="font-mono text-orange-300">rls_telemetry_sender.lua</code> is inside your <strong className="text-zinc-200">active</strong> BeamNG folder (<code className="font-mono text-zinc-300">...\current\lua\vehicle\extensions\auto\</code> on v0.37+, or <code className="font-mono text-zinc-300">...\0.xx\...</code> on older versions).
+                              </>
+                            ) : (
+                              <>
+                                Pastikan <code className="font-mono text-orange-300">rls_telemetry_sender.lua</code> ada di folder BeamNG yang <strong className="text-zinc-200">aktif</strong> (<code className="font-mono text-zinc-300">...\current\lua\vehicle\extensions\auto\</code> untuk v0.37+, atau <code className="font-mono text-zinc-300">...\0.xx\...</code> di versi lama).
+                              </>
+                            )}
+                          </li>
+                          <li>
+                            {en ? (
+                              <>
+                                In BeamNG, press <code className="font-mono text-zinc-200">Ctrl+R</code> to respawn the car and <code className="font-mono text-zinc-200">Ctrl+L</code> to reload Lua (or run <code className="font-mono text-orange-300">extensions.load(&apos;rls_telemetry_sender&apos;)</code> in the <code className="font-mono text-zinc-200">~</code> console).
+                              </>
+                            ) : (
+                              <>
+                                Di BeamNG, tekan <code className="font-mono text-zinc-200">Ctrl+R</code> untuk respawn mobil dan <code className="font-mono text-zinc-200">Ctrl+L</code> untuk reload Lua (atau ketik <code className="font-mono text-orange-300">extensions.load(&apos;rls_telemetry_sender&apos;)</code> di console <code className="font-mono text-zinc-200">~</code>).
+                              </>
+                            )}
+                          </li>
+                        </>
+                      )}
+                    </ol>
+                  </div>
+                );
+              })()
             ) : (
-              <>
-                Menunggu data 4 roda dari BeamNG. Nyalakan OutGauge &{' '}
-                <code className="font-mono text-orange-300">rls_telemetry_sender.lua</code> (di Setelan) lalu jalankan mobil untuk melihat travel suspensi, shock velocity, dan slip secara live.
-              </>
+              <div className="space-y-1.5 text-center text-zinc-400">
+                <p className="text-zinc-200 font-medium">
+                  {en
+                    ? 'Waiting for 4-wheel data (FL / FR / RL / RR) from BeamNG.'
+                    : 'Menunggu data 4 roda (FL / FR / RL / RR) dari BeamNG.'}
+                </p>
+                <p className="text-[11px]">
+                  {en ? (
+                    <>
+                      This card fills automatically when <code className="font-mono text-orange-300">rls_telemetry_sender.lua</code> streams UDP port <code className="font-mono text-zinc-300">4446</code> (requires the Windows desktop app or the optional Python bridge in Settings).
+                    </>
+                  ) : (
+                    <>
+                      Kartu ini terisi otomatis saat <code className="font-mono text-orange-300">rls_telemetry_sender.lua</code> mengirim UDP port <code className="font-mono text-zinc-300">4446</code> (butuh aplikasi Windows .exe atau bridge Python opsional di Setelan).
+                    </>
+                  )}
+                </p>
+                {onOpenSettings && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenSettings('lua')}
+                    className="inline-flex items-center gap-1 mt-1 px-2.5 py-1 rounded text-[11px] font-medium border border-zinc-700 text-zinc-200 hover:border-orange-500 hover:text-orange-300 cursor-pointer"
+                  >
+                    <Settings className="w-3 h-3" />
+                    {en ? 'Open Lua & UDP Setup' : 'Buka Setelan Lua & UDP'}
+                  </button>
+                )}
+              </div>
             )}
           </div>
         )}

@@ -127,15 +127,23 @@ export function normalizeTelemetryPacket(
 
   const rawWheels = obj.wheels;
   let wheels = prev.wheels ?? null;
-  if (rawWheels && typeof rawWheels === 'object') {
+  if (rawWheels && typeof rawWheels === 'object' && !Array.isArray(rawWheels)) {
     const wObj = rawWheels as Record<string, unknown>;
-    const base = prev.wheels ?? createIdleWheels();
-    wheels = {
-      fl: normalizeWheel(wObj.fl, base.fl),
-      fr: normalizeWheel(wObj.fr, base.fr),
-      rl: normalizeWheel(wObj.rl, base.rl),
-      rr: normalizeWheel(wObj.rr, base.rr),
-    };
+    const hasAnyCorner = Boolean(
+      (wObj.fl && typeof wObj.fl === 'object') ||
+      (wObj.fr && typeof wObj.fr === 'object') ||
+      (wObj.rl && typeof wObj.rl === 'object') ||
+      (wObj.rr && typeof wObj.rr === 'object')
+    );
+    if (hasAnyCorner) {
+      const base = prev.wheels ?? createIdleWheels();
+      wheels = {
+        fl: normalizeWheel(wObj.fl, base.fl),
+        fr: normalizeWheel(wObj.fr, base.fr),
+        rl: normalizeWheel(wObj.rl, base.rl),
+        rr: normalizeWheel(wObj.rr, base.rr),
+      };
+    }
   }
 
   const maxRpm = Math.max(1000, toFiniteNumber(obj.maxRpm) ?? prev.maxRpm ?? fallbackMaxRpm);

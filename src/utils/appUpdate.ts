@@ -213,13 +213,50 @@ export function extractInstallerAsset(
 }
 
 /**
+ * Menghasilkan pesan status update sesuai bahasa UI saat ini.
+ */
+export function localizeUpdateMessage(
+  result: UpdateCheckResult,
+  lang: 'en' | 'id' = 'id'
+): string {
+  const en = lang === 'en';
+  if (result.status === 'update_available') {
+    const ver = result.latestVersion || result.currentVersion;
+    const buildTag =
+      result.runNumber && result.commitSha
+        ? ` (build #${result.runNumber} · ${result.commitSha})`
+        : result.commitSha
+          ? ` (commit ${result.commitSha})`
+          : result.runNumber
+            ? ` (build #${result.runNumber})`
+            : '';
+    return en
+      ? `New update available: v${ver}${buildTag}!`
+      : `Update baru tersedia: v${ver}${buildTag}!`;
+  }
+  if (result.status === 'up_to_date') {
+    return en
+      ? `App is already up to date (v${result.currentVersion}).`
+      : `Aplikasi sudah versi paling baru (v${result.currentVersion}).`;
+  }
+  if (result.status === 'private_auth_required') {
+    return en
+      ? 'GitHub repo is still Private or has no GitHub Release yet. Open Releases in your browser or set the repo to Public for automatic checks.'
+      : 'Repo GitHub masih bersifat Private atau belum ada GitHub Release. Buka halaman Releases di browser atau ubah repo ke Public agar cek otomatis bekerja.';
+  }
+  return result.message;
+}
+
+/**
  * Fallback pengecekan versi via fetch di browser / PWA (hanya bisa membaca repo public).
  */
 export async function checkGithubUpdateWeb(
   currentVersion = APP_VERSION,
   currentSha = BUILD_SHA,
-  currentRun = BUILD_RUN
+  currentRun = BUILD_RUN,
+  lang: 'en' | 'id' = 'id'
 ): Promise<UpdateCheckResult> {
+  const en = lang === 'en';
   try {
     const res = await fetch(`${GITHUB_LATEST_RELEASE_API}?t=${Date.now()}`, {
       headers: { Accept: 'application/vnd.github+json' },
@@ -231,8 +268,9 @@ export async function checkGithubUpdateWeb(
         status: 'private_auth_required',
         currentVersion,
         releasePageUrl: GITHUB_RELEASES_URL,
-        message:
-          'Repo GitHub masih bersifat Private atau belum ada GitHub Release. Buka halaman Releases di browser (login GitHub kamu) atau ubah repo ke Public agar cek otomatis bekerja tanpa login.',
+        message: en
+          ? 'GitHub repo is still Private or has no GitHub Release yet. Open Releases in your browser (logged into GitHub) or set the repo to Public for automatic checks without logging in.'
+          : 'Repo GitHub masih bersifat Private atau belum ada GitHub Release. Buka halaman Releases di browser (login GitHub kamu) atau ubah repo ke Public agar cek otomatis bekerja tanpa login.',
       };
     }
 
@@ -241,7 +279,9 @@ export async function checkGithubUpdateWeb(
         status: 'error',
         currentVersion,
         releasePageUrl: GITHUB_RELEASES_URL,
-        message: `Gagal mengecek update dari GitHub (HTTP ${res.status}).`,
+        message: en
+          ? `Failed to check for updates from GitHub (HTTP ${res.status}).`
+          : `Gagal mengecek update dari GitHub (HTTP ${res.status}).`,
       };
     }
 
@@ -282,7 +322,9 @@ export async function checkGithubUpdateWeb(
           ? ` (build #${meta.runNumber} · ${meta.commitSha})`
           : meta.commitSha
             ? ` (commit ${meta.commitSha})`
-            : '';
+            : meta.runNumber
+              ? ` (build #${meta.runNumber})`
+              : '';
       return {
         status: 'update_available',
         currentVersion,
@@ -296,7 +338,9 @@ export async function checkGithubUpdateWeb(
         releasePageUrl: data.html_url ?? GITHUB_RELEASES_URL,
         commitSha: meta.commitSha,
         runNumber: meta.runNumber,
-        message: `Update baru tersedia: v${latestVersion}${buildTag}!`,
+        message: en
+          ? `New update available: v${latestVersion}${buildTag}!`
+          : `Update baru tersedia: v${latestVersion}${buildTag}!`,
       };
     }
 
@@ -310,14 +354,18 @@ export async function checkGithubUpdateWeb(
       releasePageUrl: data.html_url ?? GITHUB_RELEASES_URL,
       commitSha: meta.commitSha,
       runNumber: meta.runNumber,
-      message: `Aplikasi sudah versi paling baru (v${currentVersion}).`,
+      message: en
+        ? `App is already up to date (v${currentVersion}).`
+        : `Aplikasi sudah versi paling baru (v${currentVersion}).`,
     };
   } catch {
     return {
       status: 'error',
       currentVersion,
       releasePageUrl: GITHUB_RELEASES_URL,
-      message: 'Tidak bisa terhubung ke GitHub. Cek koneksi internet kamu lalu coba lagi.',
+      message: en
+        ? 'Could not reach GitHub. Check your internet connection and try again.'
+        : 'Tidak bisa terhubung ke GitHub. Cek koneksi internet kamu lalu coba lagi.',
     };
   }
 }

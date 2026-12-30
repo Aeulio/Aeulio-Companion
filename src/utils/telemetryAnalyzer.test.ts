@@ -100,3 +100,12 @@ test('evaluateLiveTelemetryAlerts detects lean AFR, bottom-out, wheel slip, and 
   assert.ok(ids.includes('wheel-slip'));
   assert.ok(ids.includes('heavy-roll'));
 });
+
+test('normalizeTelemetryPacket keeps wheels null when Lua sends empty wheels object or array', () => {
+  const idle = createIdleTelemetryPacket(7800);
+  const withEmptyObj = normalizeTelemetryPacket({ source: 'extended', rpm: 1500, wheels: {} }, idle, 7800);
+  assert.equal(withEmptyObj.wheels, null);
+
+  const withEmptyArr = normalizeTelemetryPacket({ source: 'extended', rpm: 1500, wheels: [] }, idle, 7800);
+  assert.equal(withEmptyArr.wheels, null);
+});

@@ -180,18 +180,19 @@ export const BEAMNG_LUA_TELEMETRY_SCRIPT = `-- rls_telemetry_sender.lua
 -- to beamng_udp_bridge.py or the Windows desktop app on UDP 127.0.0.1:4446
 --
 -- INSTALL (pick one):
---   A. Auto-load: Place in Documents/BeamNG.drive/lua/vehicle/extensions/auto/rls_telemetry_sender.lua
---   B. Manual:    Place in Documents/BeamNG.drive/lua/vehicle/extensions/rls_telemetry_sender.lua
---                 then open BeamNG console (~) and run: extensions.load('rls_telemetry_sender')
+--   A. Auto-load (BeamNG 0.37+): <UserFolder>/current/lua/vehicle/extensions/auto/rls_telemetry_sender.lua
+--   B. Auto-load (BeamNG <=0.36): <UserFolder>/<0.xx>/lua/vehicle/extensions/auto/rls_telemetry_sender.lua
+--   C. Manual console (~):       extensions.load('rls_telemetry_sender')
 
 local M = {}
 
-local socket = require("socket")
+local okSocket, socket = pcall(require, "socket")
 local udp = nil
 local TARGET_IP = "127.0.0.1"
 local TARGET_PORT = 4446
 local SEND_INTERVAL = 1 / 30
 local timer = 0
+local warnedNoSocket = false
 
 local baselineHeight = {}
 local prevPosMm = {}
@@ -210,11 +211,15 @@ end
 
 local function getWheelSlot(name)
   if not name then return nil end
-  local u = string.upper(name)
-  if string.find(u, "FL") then return "fl" end
-  if string.find(u, "FR") then return "fr" end
-  if string.find(u, "RL") then return "rl" end
-  if string.find(u, "RR") then return "rr" end
+  local u = string.upper(tostring(name))
+  if string.find(u, "FRONT.*LEFT") then return "fl" end
+  if string.find(u, "FRONT.*RIGHT") then return "fr" end
+  if string.find(u, "REAR.*LEFT") then return "rl" end
+  if string.find(u, "REAR.*RIGHT") then return "rr" end
+  if string.find(u, "FL") or string.find(u, "F%d+L") then return "fl" end
+  if (string.find(u, "FR") and not string.find(u, "FRONT")) or string.find(u, "F%d+R") then return "fr" end
+  if string.find(u, "RL") or string.find(u, "R%d+L") then return "rl" end
+  if string.find(u, "RR") or string.find(u, "R%d+R") then return "rr" end
   return nil
 end
 
@@ -233,6 +238,7 @@ local function readEngineExtra(ev)
   local ignDeg = nil
   local iatC = nil
   local egtC = nil
+  local engineLoadPct = round(safeNum(ev.throttle, 0) * 100, 0)
 
   -- Read directly from electrics.values (compatible with RLS Fuel & Ignition / ECU mods)
   afr = ev.afr or ev.airFuelRatio or (ev.lambda and ev.lambda * 14.7) or nil
@@ -242,18 +248,20 @@ local function readEngineExtra(ev)
   egtC = ev.exhaustGasTemp or ev.exhaustTemp or nil
 
   local okEngines, engines = pcall(function()
-    return powertrain.getDevicesByCategory("engine")
+    return powertrain and powertrain.getDevicesByCategory("engine") or nil
   end)
   if okEngines and engines and engines[1] then
     local eng = engines[1]
     if eng.maxRPM then maxRpm = eng.maxRPM end
     if not ignDeg and eng.ignitionTiming then ignDeg = eng.ignitionTiming end
     if not afr and eng.afr then afr = eng.afr end
-    if not fuelFlowLph and eng.instantEngineLoad then
-      local rpm = safeNum(ev.rpm, 0)
-      local load = safeNum(eng.instantEngineLoad, safeNum(ev.throttle, 0))
-      -- Estimate fuel flow (L/h) from RPM and load when no mod exposes the sensor
-      fuelFlowLph = math.max(1.2, (rpm / math.max(1000, maxRpm)) * load * 52.0)
+    if eng.instantEngineLoad then
+      local load = math.max(0, math.min(1, safeNum(eng.instantEngineLoad, safeNum(ev.throttle, 0))))
+      engineLoadPct = round(load * 100, 0)
+      if not fuelFlowLph then
+        local rpm = safeNum(ev.rpm, 0)
+        fuelFlowLph = math.max(1.2, (rpm / math.max(1000, maxRpm)) * load * 52.0)
+      end
     end
   end
 
@@ -273,7 +281,7 @@ local function readEngineExtra(ev)
     afrEstimated = true
   end
 
-  return maxRpm, afr, afrEstimated, ignDeg, fuelFlowLph, iatC, egtC
+  return maxRpm, afr, afrEstimated, ignDeg, fuelFlowLph, iatC, egtC, engineLoadPct
 end
 
 local function resetBaselines()
@@ -281,14 +289,35 @@ local function resetBaselines()
   prevPosMm = {}
 end
 
-local function onExtensionLoaded()
-  if not udp then
-    udp = socket.udp()
-    udp:settimeout(0)
-    udp:setpeername(TARGET_IP, TARGET_PORT)
+local function ensureUdp()
+  if udp then return true end
+  if not okSocket or not socket or not socket.udp then
+    if not warnedNoSocket then
+      warnedNoSocket = true
+      log("W", "rls_telemetry_sender", "LuaSocket unavailable in vehicle VM; cannot send UDP 4446")
+    end
+    return false
   end
+  local ok, sock = pcall(socket.udp)
+  if ok and sock then
+    pcall(function() sock:settimeout(0) end)
+    udp = sock
+    log("I", "rls_telemetry_sender", "Active -> sending JSON UDP to " .. TARGET_IP .. ":" .. TARGET_PORT)
+    return true
+  end
+  return false
+end
+
+local function onExtensionLoaded()
   resetBaselines()
-  log("I", "rls_telemetry_sender", "Active -> sending JSON UDP to " .. TARGET_IP .. ":" .. TARGET_PORT)
+  ensureUdp()
+end
+
+local function onExtensionUnloaded()
+  if udp then
+    pcall(function() udp:close() end)
+    udp = nil
+  end
 end
 
 local function onReset()
@@ -296,13 +325,13 @@ local function onReset()
 end
 
 local function updateGFX(dt)
-  if not udp then return end
-  timer = timer + dt
+  if not ensureUdp() then return end
+  timer = timer + (dt or 0)
   if timer < SEND_INTERVAL then return end
   local elapsed = timer
   timer = 0
 
-  local ev = electrics.values or {}
+  local ev = (electrics and electrics.values) or {}
   local rpm = safeNum(ev.rpm, 0)
   local speedMs = safeNum(ev.wheelspeed, safeNum(ev.airspeed, 0))
   local speedKmh = speedMs * 3.6
@@ -312,19 +341,22 @@ local function updateGFX(dt)
   -- Some vehicles report PSI in ev.boost while ev.turboBoost is typically Bar/kPa
   local boostBar = math.abs(boostRaw) > 6 and (boostRaw * 0.0689476) or boostRaw
 
-  local maxRpm, afr, afrEstimated, ignDeg, fuelFlowLph, iatC, egtC = readEngineExtra(ev)
+  local maxRpm, afr, afrEstimated, ignDeg, fuelFlowLph, iatC, egtC, engineLoadPct = readEngineExtra(ev)
 
-  local gLat = safeNum(sensors and sensors.gx2 or (sensors and sensors.gx), 0) / 9.81
-  local gLong = -safeNum(sensors and sensors.gy2 or (sensors and sensors.gy), 0) / 9.81
-  local gVert = safeNum(sensors and sensors.gz2 or (sensors and sensors.gz), 9.81) / 9.81
+  local gLat = safeNum(sensors and (sensors.gx2 or sensors.gx), 0) / 9.81
+  local gLong = -safeNum(sensors and (sensors.gy2 or sensors.gy), 0) / 9.81
+  local gVert = safeNum(sensors and (sensors.gz2 or sensors.gz), 9.81) / 9.81
 
   local pitchDeg, rollDeg = 0, 0
   pcall(function()
-    pitchDeg = math.deg(obj:getPitch() or 0)
-    rollDeg = math.deg(obj:getRoll() or 0)
+    if obj then
+      pitchDeg = math.deg(obj:getPitch() or 0)
+      rollDeg = math.deg(obj:getRoll() or 0)
+    end
   end)
 
   local wheelsOut = {}
+  local wheelCount = 0
   if wheels and wheels.wheels then
     for _, w in pairs(wheels.wheels) do
       local slot = getWheelSlot(w.name)
@@ -346,7 +378,7 @@ local function updateGFX(dt)
           slip = math.abs(wSpeedKmh - speedKmh) / math.max(12, speedKmh)
         end
 
-        local tireTemp = safeNum(w.tireTemp, safeNum(w.brakeCoreTemperature, 45))
+        local tireTemp = safeNum(w.tireTemp, safeNum(w.tireTempC, safeNum(w.brakeCoreTemperature, 45)))
         local pct = math.max(0, math.min(100, ((posMm + 90) / 180) * 100))
 
         wheelsOut[slot] = {
@@ -358,49 +390,14 @@ local function updateGFX(dt)
           slipRatio = round(math.min(1.5, slip), 2),
           tireTempC = round(tireTemp, 1),
         }
+        wheelCount = wheelCount + 1
       end
     end
   end
 
   local vehicleName = nil
   pcall(function()
-    vehicleName = obj:getJBeamFilename()
-  end)
-
-  local engineSpec = { revLimiterRpm = round(maxRpm, 0) }
-  local drivetrainSpec = {}
-  local engineLoadPct = round(safeNum(ev.throttle, 0) * 100, 0)
-  pcall(function()
-    local engines = powertrain.getDevicesByCategory("engine")
-    if engines and engines[1] then
-      local eng = engines[1]
-      engineSpec.engineName = eng.name or "Engine"
-      engineSpec.targetIdleRpm = eng.idleRPM and round(eng.idleRPM, 0) or nil
-      engineSpec.revLimiterRpm = eng.maxRPM and round(eng.maxRPM, 0) or round(maxRpm, 0)
-      engineSpec.cutDurationMs = eng.revLimiterCutTime and round(eng.revLimiterCutTime * 1000, 0) or nil
-      engineSpec.forcedInduction = eng.turbocharger and "Turbocharged" or (eng.supercharger and "Supercharged" or "Naturally Aspirated")
-      if eng.instantEngineLoad then
-        engineLoadPct = round(math.max(0, math.min(1, eng.instantEngineLoad)) * 100, 0)
-      end
-    end
-    local gboxes = powertrain.getDevicesByCategory("gearbox")
-    if gboxes and gboxes[1] and gboxes[1].maxGearIndex then
-      drivetrainSpec.forwardGears = gboxes[1].maxGearIndex
-    end
-    local diffs = powertrain.getDevicesByCategory("differential")
-    if diffs then
-      for _, d in pairs(diffs) do
-        local dn = string.upper(d.name or "")
-        if string.find(dn, "F") and not drivetrainSpec.frontDiff then
-          drivetrainSpec.frontDiff = d.name
-          drivetrainSpec.frontFinalDrive = d.gearRatio and round(d.gearRatio, 2) or nil
-        elseif string.find(dn, "R") and not drivetrainSpec.rearDiff then
-          drivetrainSpec.rearDiff = d.name
-          drivetrainSpec.rearFinalDrive = d.gearRatio and round(d.gearRatio, 2) or nil
-          drivetrainSpec.rearPreloadNm = d.lsdPreload and round(d.lsdPreload, 0) or nil
-        end
-      end
-    end
+    if obj then vehicleName = obj:getJBeamFilename() end
   end)
 
   local packet = {
@@ -433,16 +430,20 @@ local function updateGFX(dt)
     gVert = round(gVert, 2),
     pitchDeg = round(pitchDeg, 2),
     rollDeg = round(rollDeg, 2),
-    wheels = wheelsOut,
+    wheels = wheelCount > 0 and wheelsOut or nil,
   }
 
-  local ok, encoded = pcall(jsonEncode, packet)
-  if ok and encoded then
-    pcall(function() udp:send(encoded) end)
+  if jsonEncode then
+    local ok, encoded = pcall(jsonEncode, packet)
+    if ok and encoded then
+      pcall(function() udp:sendto(encoded, TARGET_IP, TARGET_PORT) end)
+    end
   end
 end
 
+M.onInit = onExtensionLoaded
 M.onExtensionLoaded = onExtensionLoaded
+M.onExtensionUnloaded = onExtensionUnloaded
 M.onReset = onReset
 M.updateGFX = updateGFX
 

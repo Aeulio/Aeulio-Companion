@@ -269,10 +269,11 @@ export async function openBeamngLuaFolder(customPath?: string | null): Promise<b
 export async function checkGithubUpdate(
   currentVersion = APP_VERSION,
   currentSha = BUILD_SHA,
-  currentRun = BUILD_RUN
+  currentRun = BUILD_RUN,
+  lang: 'en' | 'id' = 'id'
 ): Promise<UpdateCheckResult> {
   if (!isTauriRuntime()) {
-    return checkGithubUpdateWeb(currentVersion, currentSha, currentRun);
+    return checkGithubUpdateWeb(currentVersion, currentSha, currentRun, lang);
   }
   try {
     const { invoke } = await import('@tauri-apps/api/core');
@@ -280,13 +281,18 @@ export async function checkGithubUpdate(
       currentVersion,
       currentSha: currentSha || null,
       currentRun: currentRun > 0 ? currentRun : null,
+      lang,
     });
   } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
     return {
       status: 'error',
       currentVersion,
       releasePageUrl: GITHUB_RELEASES_URL,
-      message: `Gagal mengecek update: ${err instanceof Error ? err.message : String(err)}`,
+      message:
+        lang === 'en'
+          ? `Failed to check for updates: ${msg}`
+          : `Gagal mengecek update: ${msg}`,
     };
   }
 }

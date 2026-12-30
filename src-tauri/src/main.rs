@@ -157,7 +157,7 @@ fn spawn_udp_listeners(app: AppHandle, state: Arc<UdpState>) {
                 }
                 Err(e) => {
                     if let Ok(mut err_slot) = state_clone.error_4444.lock() {
-                        *err_slot = Some(format!("Port 4444 tidak bisa dibuka: {}", e));
+                        *err_slot = Some(format!("Port 4444 bind failed: {}", e));
                     }
                     return;
                 }
@@ -188,7 +188,7 @@ fn spawn_udp_listeners(app: AppHandle, state: Arc<UdpState>) {
                 }
                 Err(e) => {
                     if let Ok(mut err_slot) = state_clone.error_4446.lock() {
-                        *err_slot = Some(format!("Port 4446 tidak bisa dibuka: {}", e));
+                        *err_slot = Some(format!("Port 4446 bind failed: {}", e));
                     }
                     return;
                 }
@@ -218,9 +218,20 @@ fn collect_beamng_roots(base: &Path, results: &mut Vec<PathBuf>) {
     if !base.exists() {
         return;
     }
+    // BeamNG.drive 0.37+ uses a single persistent `current` folder inside the user directory.
+    let current = base.join("current");
+    if current.is_dir() {
+        if !results.contains(&current) {
+            results.push(current);
+        }
+        return;
+    }
     let latest = base.join("latest");
-    if latest.is_dir() && !results.contains(&latest) {
-        results.push(latest);
+    if latest.is_dir() {
+        if !results.contains(&latest) {
+            results.push(latest);
+        }
+        return;
     }
     if let Ok(entries) = fs::read_dir(base) {
         let mut versioned: Vec<PathBuf> = entries
@@ -239,9 +250,10 @@ fn collect_beamng_roots(base: &Path, results: &mut Vec<PathBuf>) {
             if !results.contains(&newest) {
                 results.push(newest);
             }
+            return;
         }
     }
-    if base.join("lua").is_dir() || base.join("settings").is_dir() {
+    if base.join("lua").is_dir() || base.join("settings").is_dir() || base.join("mods").is_dir() {
         let direct = base.to_path_buf();
         if !results.contains(&direct) {
             results.push(direct);
@@ -882,7 +894,7 @@ fn try_get_gh_token() -> Option<String> {
 }
 
 #[cfg(target_os = "windows")]
-fn fetch_github_json(url: &str, token: Option<&str>) -> Result<(u16, String), String> {
+fn fetch_github_json(url: &str, token: Option<&str>, en: bool) -> Result<(u16, String), String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let script = r#"
@@ -920,7 +932,13 @@ try {
         cmd.env_remove("RLS_GH_TOKEN");
     }
 
-    let output = cmd.output().map_err(|e| format!("PowerShell gagal dijalankan: {}", e))?;
+    let output = cmd.output().map_err(|e| {
+        if en {
+            format!("Failed to launch PowerShell: {}", e)
+        } else {
+            format!("PowerShell gagal dijalankan: {}", e)
+        }
+    })?;
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     let mut lines = stdout.splitn(2, '\n');
     let first = lines.next().unwrap_or("").trim();
@@ -932,7 +950,11 @@ try {
     } else {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         Err(if stderr.is_empty() {
-            "Respons tidak valid saat mengecek GitHub.".to_string()
+            if en {
+                "Invalid response while checking GitHub.".to_string()
+            } else {
+                "Respons tidak valid saat mengecek GitHub.".to_string()
+            }
         } else {
             stderr
         })
@@ -940,12 +962,16 @@ try {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn fetch_github_json(_url: &str, _token: Option<&str>) -> Result<(u16, String), String> {
-    Err("Fitur cek update native hanya tersedia di Windows.".to_string())
+fn fetch_github_json(_url: &str, _token: Option<&str>, en: bool) -> Result<(u16, String), String> {
+    Err(if en {
+        "Native update checks are only available on Windows.".to_string()
+    } else {
+        "Fitur cek update native hanya tersedia di Windows.".to_string()
+    })
 }
 
 #[cfg(target_os = "windows")]
-fn download_file_ps(url: &str, dest: &Path, token: Option<&str>, octet_stream: bool) -> Result<(), String> {
+fn download_file_ps(url: &str, dest: &Path, token: Option<&str>, octet_stream: bool, en: bool) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let script = r#"
@@ -982,11 +1008,21 @@ Invoke-WebRequest -UseBasicParsing -MaximumRedirection 10 -Uri $env:RLS_GH_URL -
         cmd.env_remove("RLS_GH_TOKEN");
     }
 
-    let output = cmd.output().map_err(|e| format!("PowerShell gagal dijalankan: {}", e))?;
+    let output = cmd.output().map_err(|e| {
+        if en {
+            format!("Failed to launch PowerShell: {}", e)
+        } else {
+            format!("PowerShell gagal dijalankan: {}", e)
+        }
+    })?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         return Err(if stderr.is_empty() {
-            "Gagal mengunduh file installer dari GitHub.".to_string()
+            if en {
+                "Failed to download installer from GitHub.".to_string()
+            } else {
+                "Gagal mengunduh file installer dari GitHub.".to_string()
+            }
         } else {
             stderr
         });
@@ -995,24 +1031,29 @@ Invoke-WebRequest -UseBasicParsing -MaximumRedirection 10 -Uri $env:RLS_GH_URL -
 }
 
 #[cfg(not(target_os = "windows"))]
-fn download_file_ps(_url: &str, _dest: &Path, _token: Option<&str>, _octet_stream: bool) -> Result<(), String> {
-    Err("Instalasi otomatis hanya tersedia di Windows.".to_string())
+fn download_file_ps(_url: &str, _dest: &Path, _token: Option<&str>, _octet_stream: bool, en: bool) -> Result<(), String> {
+    Err(if en {
+        "Automatic updates are only available on Windows.".to_string()
+    } else {
+        "Instalasi otomatis hanya tersedia di Windows.".to_string()
+    })
 }
 
 fn check_github_update_blocking(
     current_version: String,
     current_sha: Option<String>,
     current_run: Option<u64>,
+    en: bool,
 ) -> UpdateCheckResult {
     let mut used_gh_auth = false;
     let api_url = format!("{}?t={}", GITHUB_LATEST_API, now_ms());
-    let mut response = fetch_github_json(&api_url, None);
+    let mut response = fetch_github_json(&api_url, None, en);
 
     if let Ok((code, _)) = &response {
         if matches!(*code, 401 | 403 | 404) {
             if let Some(tok) = try_get_gh_token() {
                 used_gh_auth = true;
-                response = fetch_github_json(&api_url, Some(&tok));
+                response = fetch_github_json(&api_url, Some(&tok), en);
             }
         }
     }
@@ -1034,7 +1075,11 @@ fn check_github_update_blocking(
                 commit_sha: None,
                 run_number: None,
                 used_gh_auth,
-                message: format!("Tidak bisa terhubung ke GitHub: {}", err),
+                message: if en {
+                    format!("Could not connect to GitHub: {}", err)
+                } else {
+                    format!("Tidak bisa terhubung ke GitHub: {}", err)
+                },
             };
         }
     };
@@ -1054,7 +1099,11 @@ fn check_github_update_blocking(
             commit_sha: None,
             run_number: None,
             used_gh_auth,
-            message: "Repo GitHub masih Private atau belum ada GitHub Release. Klik 'Buka GitHub Releases' untuk download lewat browser, atau jalankan 'gh auth login' sekali di PC Windows kamu / ubah repo ke Public agar download 1-klik berjalan langsung di aplikasi.".to_string(),
+            message: if en {
+                "GitHub repo is still Private or has no GitHub Release yet. Click 'Open GitHub' to download in your browser, or run 'gh auth login' once on your Windows PC / set the repo to Public for 1-click in-app updates.".to_string()
+            } else {
+                "Repo GitHub masih Private atau belum ada GitHub Release. Klik 'Buka GitHub' untuk download lewat browser, atau jalankan 'gh auth login' sekali di PC Windows kamu / ubah repo ke Public agar download 1-klik berjalan langsung di aplikasi.".to_string()
+            },
         };
     }
 
@@ -1073,7 +1122,11 @@ fn check_github_update_blocking(
             commit_sha: None,
             run_number: None,
             used_gh_auth,
-            message: format!("GitHub mengembalikan status HTTP {}. Coba lagi nanti.", status_code),
+            message: if en {
+                format!("GitHub returned HTTP status {}. Please try again later.", status_code)
+            } else {
+                format!("GitHub mengembalikan status HTTP {}. Coba lagi nanti.", status_code)
+            },
         };
     }
 
@@ -1094,7 +1147,11 @@ fn check_github_update_blocking(
                 commit_sha: None,
                 run_number: None,
                 used_gh_auth,
-                message: "Data rilis dari GitHub tidak bisa dibaca.".to_string(),
+                message: if en {
+                    "Could not parse release data from GitHub.".to_string()
+                } else {
+                    "Data rilis dari GitHub tidak bisa dibaca.".to_string()
+                },
             };
         }
     };
@@ -1167,7 +1224,11 @@ fn check_github_update_blocking(
             commit_sha: meta_sha,
             run_number: meta_run,
             used_gh_auth,
-            message: format!("Update baru tersedia: v{}{}", latest_version, build_info),
+            message: if en {
+                format!("New update available: v{}{}", latest_version, build_info)
+            } else {
+                format!("Update baru tersedia: v{}{}", latest_version, build_info)
+            },
         }
     } else {
         UpdateCheckResult {
@@ -1184,7 +1245,11 @@ fn check_github_update_blocking(
             commit_sha: meta_sha,
             run_number: meta_run,
             used_gh_auth,
-            message: format!("Aplikasi sudah versi paling baru (v{}).", current_version),
+            message: if en {
+                format!("App is already up to date (v{}).", current_version)
+            } else {
+                format!("Aplikasi sudah versi paling baru (v{}).", current_version)
+            },
         }
     }
 }
@@ -1194,9 +1259,11 @@ async fn check_github_update(
     current_version: String,
     current_sha: Option<String>,
     current_run: Option<u64>,
+    lang: Option<String>,
 ) -> UpdateCheckResult {
+    let en = lang.as_deref() == Some("en");
     tauri::async_runtime::spawn_blocking(move || {
-        check_github_update_blocking(current_version, current_sha, current_run)
+        check_github_update_blocking(current_version, current_sha, current_run, en)
     })
     .await
     .unwrap_or_else(|e| UpdateCheckResult {
@@ -1213,7 +1280,11 @@ async fn check_github_update(
         commit_sha: None,
         run_number: None,
         used_gh_auth: false,
-        message: format!("Gagal menjalankan pengecekan update: {}", e),
+        message: if en {
+            format!("Failed to run update check: {}", e)
+        } else {
+            format!("Gagal menjalankan pengecekan update: {}", e)
+        },
     })
 }
 
@@ -1256,6 +1327,7 @@ if ($oldPid -gt 0) {
 Start-Sleep -Milliseconds 400
 
 if ($installer -and (Test-Path -LiteralPath $installer)) {
+  Unblock-File -LiteralPath $installer -ErrorAction SilentlyContinue
   if ($isMsi) {
     $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', "`"$installer`"", '/qn', '/norestart') -WindowStyle Hidden -PassThru -Wait
   } else {
@@ -1273,7 +1345,7 @@ if ($installer -and (Test-Path -LiteralPath $installer)) {
       $p.WaitForExit()
     }
   }
-  Start-Sleep -Milliseconds 500
+  Start-Sleep -Milliseconds 700
   try {
     Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
   } catch {}
@@ -1294,10 +1366,16 @@ if ($env:ProgramFiles) {
   $candidates += (Join-Path $env:ProgramFiles 'BeamNG RLS Mechanic Companion\BeamNG RLS Mechanic Companion.exe')
 }
 
-foreach ($cand in $candidates) {
-  if ($cand -and (Test-Path -LiteralPath $cand)) {
-    $launchTarget = $cand
-    break
+$waitDeadline = (Get-Date).AddSeconds(6)
+while (-not $launchTarget -and (Get-Date) -lt $waitDeadline) {
+  foreach ($cand in $candidates) {
+    if ($cand -and (Test-Path -LiteralPath $cand)) {
+      $launchTarget = $cand
+      break
+    }
+  }
+  if (-not $launchTarget) {
+    Start-Sleep -Milliseconds 250
   }
 }
 
@@ -1394,13 +1472,13 @@ async fn download_and_install_update(
         let token = try_get_gh_token();
         let dl_res = if let (Some(tok), Some(api_url)) = (token.as_deref(), asset_api_url.as_deref()) {
             if is_allowed_github_url(api_url) {
-                download_file_ps(api_url, &dest, Some(tok), true)
-                    .or_else(|_| download_file_ps(&asset_url, &dest, Some(tok), false))
+                download_file_ps(api_url, &dest, Some(tok), true, en)
+                    .or_else(|_| download_file_ps(&asset_url, &dest, Some(tok), false, en))
             } else {
-                download_file_ps(&asset_url, &dest, None, false)
+                download_file_ps(&asset_url, &dest, None, false, en)
             }
         } else {
-            download_file_ps(&asset_url, &dest, None, false)
+            download_file_ps(&asset_url, &dest, None, false, en)
         };
 
         if let Err(err) = dl_res {
@@ -1544,5 +1622,5 @@ fn main() {
             open_external_url
         ])
         .run(tauri::generate_context!())
-        .expect("Gagal menjalankan BeamNG RLS Mechanic Companion");
+        .expect("Failed to start BeamNG RLS Mechanic Companion");
 }

@@ -36,12 +36,15 @@ import {
   GITHUB_RELEASES_URL,
   GITHUB_REPO,
   UpdateCheckResult,
+  localizeUpdateMessage,
 } from '../utils/appUpdate';
 import { parseBeamNgPcJson } from '../utils/pcParser';
 import {
   InstallLuaResult,
+  NativeUdpStatus,
   checkGithubUpdate,
   downloadAndInstallUpdate,
+  fetchNativeUdpStatus,
   getSavedBeamngLuaFolder,
   installBeamngLuaExtension,
   installBeamngLuaViaBrowserPicker,
@@ -100,6 +103,7 @@ export function SettingsPage({
   const [luaInstallResult, setLuaInstallResult] = useState<InstallLuaResult | null>(null);
   const [luaInstalling, setLuaInstalling] = useState(false);
   const [luaPicking, setLuaPicking] = useState(false);
+  const [udpStatus, setUdpStatus] = useState<NativeUdpStatus | null>(null);
   const [showScripts, setShowScripts] = useState(false);
   const [scriptTab, setScriptTab] = useState<'lua' | 'python'>('lua');
   const [copiedScript, setCopiedScript] = useState<'lua' | 'python' | null>(null);
@@ -136,6 +140,22 @@ export function SettingsPage({
       disposed = true;
     };
   }, [inDesktopApp, lang, customLuaDir]);
+
+  useEffect(() => {
+    if (!inDesktopApp) return;
+    let disposed = false;
+    const poll = () => {
+      fetchNativeUdpStatus().then((status) => {
+        if (!disposed && status) setUdpStatus(status);
+      });
+    };
+    poll();
+    const id = window.setInterval(poll, 1000);
+    return () => {
+      disposed = true;
+      window.clearInterval(id);
+    };
+  }, [inDesktopApp]);
 
   useEffect(() => {
     const map = {
@@ -276,7 +296,7 @@ export function SettingsPage({
   const handleCheckUpdate = async () => {
     setChecking(true);
     setInstallMessage(null);
-    const res = await checkGithubUpdate(APP_VERSION, BUILD_SHA, BUILD_RUN);
+    const res = await checkGithubUpdate(APP_VERSION, BUILD_SHA, BUILD_RUN, lang);
     setUpdateResult(res);
     setChecking(false);
   };
@@ -477,9 +497,20 @@ export function SettingsPage({
 
                 <p className="text-[11px] text-zinc-400 pt-0.5">
                   {en
-                    ? 'Pick your BeamNG user folder (for example F:\\BeamNG.drive) or select lua\\vehicle\\extensions\\auto directly.'
-                    : 'Pilih folder data BeamNG kamu (misal F:\\BeamNG.drive) atau langsung pilih folder lua\\vehicle\\extensions\\auto.'}
+                    ? 'Pick your BeamNG user folder (for example F:\\Beamng Userdata). On BeamNG v0.37+, the app targets the active current\\ subfolder automatically. After installing, press Ctrl+R (respawn car) and Ctrl+L (reload Lua) in BeamNG.'
+                    : 'Pilih folder data BeamNG kamu (misal F:\\Beamng Userdata). Di BeamNG v0.37+, aplikasi otomatis mengarah ke subfolder current\\ yang aktif. Setelah terpasang, tekan Ctrl+R (respawn mobil) dan Ctrl+L (reload Lua) di BeamNG.'}
                 </p>
+
+                {inDesktopApp && udpStatus && (
+                  <div className="pt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono">
+                    <span className={udpStatus.outgaugePackets > 0 ? 'text-emerald-400' : udpStatus.error4444 ? 'text-red-400' : 'text-zinc-400'}>
+                      UDP 4444 (OutGauge): {udpStatus.listening4444 ? `${udpStatus.outgaugePackets} pkt` : udpStatus.error4444 ?? 'off'}
+                    </span>
+                    <span className={udpStatus.extendedPackets > 0 ? 'text-emerald-400' : udpStatus.error4446 ? 'text-red-400' : 'text-amber-300'}>
+                      UDP 4446 (Lua): {udpStatus.listening4446 ? `${udpStatus.extendedPackets} pkt` : udpStatus.error4446 ?? 'off'}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -861,7 +892,9 @@ export function SettingsPage({
                           ? t.updateModal.restricted
                           : t.updateModal.failed}
                   </div>
-                  <p className="text-zinc-300 leading-relaxed">{updateResult.message}</p>
+                  <p className="text-zinc-300 leading-relaxed">
+                    {localizeUpdateMessage(updateResult, lang)}
+                  </p>
                   {(publishedLabel || updateResult.runNumber || updateResult.commitSha) && (
                     <p className="text-[11px] font-mono text-zinc-400">
                       {updateResult.runNumber ? `Build #${updateResult.runNumber}` : ''}
