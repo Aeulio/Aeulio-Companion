@@ -2,14 +2,20 @@
 
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::net::UdpSocket;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, State};
+
+const OFFICIAL_LUA_SCRIPT: &str = include_str!("../resources/rls_telemetry_sender.lua");
+const MAX_PATH_INPUT_LEN: usize = 512;
+const MAX_URL_LEN: usize = 2048;
+static TMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 struct UdpState {
     listening_4444: AtomicBool,
@@ -218,6 +224,193 @@ fn spawn_udp_listeners(app: AppHandle, state: Arc<UdpState>) {
     }
 }
 
+fn strip_verbatim_prefix(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    raw.strip_prefix(r"\\?\").unwrap_or(&raw).to_string()
+}
+
+fn sanitize_error_msg(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len().min(240));
+    let mut prev_space = false;
+    for c in raw.chars() {
+        if c.is_control() || c.is_whitespace() {
+            if !prev_space && !out.is_empty() {
+                out.push(' ');
+                prev_space = true;
+            }
+        } else {
+            out.push(c);
+            prev_space = false;
+        }
+        if out.chars().count() >= 240 {
+            break;
+        }
+    }
+    out.trim().to_string()
+}
+
+#[cfg(target_os = "windows")]
+fn resolve_windows_system_exe(rel_under_windir: &str, fallback: &str) -> PathBuf {
+    if let Some(windir) = std::env::var_os("WINDIR").or_else(|| std::env::var_os("SystemRoot")) {
+        let candidate = PathBuf::from(windir).join(rel_under_windir);
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    PathBuf::from(fallback)
+}
+
+#[cfg(target_os = "windows")]
+fn is_same_or_descendant_ci(candidate_lower: &str, root_lower: &str) -> bool {
+    let root_trimmed = root_lower.trim_end_matches(['\\', '/']);
+    if root_trimmed.is_empty() {
+        return false;
+    }
+    if candidate_lower == root_trimmed {
+        return true;
+    }
+    if let Some(rest) = candidate_lower.strip_prefix(root_trimmed) {
+        return rest.starts_with('\\') || rest.starts_with('/');
+    }
+    false
+}
+
+fn is_blocked_system_dir(path: &Path) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        let normalized = strip_verbatim_prefix(path).to_ascii_lowercase();
+        let trimmed = normalized.trim_end_matches(['\\', '/']);
+        let bytes = trimmed.as_bytes();
+        // Block bare drive roots like "C:\" or "D:"
+        if bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            return true;
+        }
+        for var in [
+            "WINDIR",
+            "SystemRoot",
+            "ProgramFiles",
+            "ProgramFiles(x86)",
+            "ProgramData",
+        ] {
+            if let Ok(val) = std::env::var(var) {
+                let root = val.trim().to_ascii_lowercase();
+                if !root.is_empty() && is_same_or_descendant_ci(&normalized, &root) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if path == Path::new("/") {
+            return true;
+        }
+        for blocked in ["/etc", "/usr", "/bin", "/sbin", "/System"] {
+            if path == Path::new(blocked) || path.starts_with(blocked) {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+fn validate_existing_dir_path(raw: &str) -> Result<PathBuf, &'static str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("empty_path");
+    }
+    if trimmed.len() > MAX_PATH_INPUT_LEN {
+        return Err("path_too_long");
+    }
+    if trimmed.chars().any(|c| c.is_control()) {
+        return Err("invalid_chars");
+    }
+
+    let candidate = Path::new(trimmed);
+    if !candidate.is_absolute() {
+        return Err("relative_path");
+    }
+    if candidate
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err("parent_traversal");
+    }
+
+    let canonical = fs::canonicalize(candidate).map_err(|_| "not_found")?;
+    if !canonical.is_dir() {
+        return Err("not_a_directory");
+    }
+    if is_blocked_system_dir(&canonical) {
+        return Err("blocked_system_dir");
+    }
+    Ok(canonical)
+}
+
+fn ensure_no_symlink_components_within(base: &Path, target: &Path) -> Result<(), &'static str> {
+    if !target.starts_with(base) {
+        return Err("outside_base_dir");
+    }
+    let rel = target.strip_prefix(base).map_err(|_| "outside_base_dir")?;
+    let mut cur = base.to_path_buf();
+    for comp in rel.components() {
+        cur.push(comp);
+        if let Ok(meta) = fs::symlink_metadata(&cur) {
+            if meta.file_type().is_symlink() {
+                return Err("symlink_detected");
+            }
+        }
+    }
+    Ok(())
+}
+
+fn atomic_write_file(target_file: &Path, contents: &[u8]) -> Result<(), String> {
+    if let Ok(meta) = fs::symlink_metadata(target_file) {
+        if meta.file_type().is_symlink() {
+            return Err("Refusing to write through symbolic link.".to_string());
+        }
+        if !meta.file_type().is_file() {
+            return Err("Target path is not a regular file.".to_string());
+        }
+    }
+
+    let fname = target_file
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| "Invalid target file name.".to_string())?;
+    let seq = TMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = target_file.with_file_name(format!("{}.tmp.{}.{}", fname, std::process::id(), seq));
+
+    if let Ok(meta) = fs::symlink_metadata(&tmp_path) {
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            return Err("Unsafe temporary file path.".to_string());
+        }
+        let _ = fs::remove_file(&tmp_path);
+    }
+
+    let write_res = (|| -> std::io::Result<()> {
+        let mut f = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)?;
+        f.write_all(contents)?;
+        f.sync_all()?;
+        Ok(())
+    })();
+
+    if let Err(e) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(sanitize_error_msg(&e.to_string()));
+    }
+
+    if let Err(e) = fs::rename(&tmp_path, target_file) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(sanitize_error_msg(&e.to_string()));
+    }
+    Ok(())
+}
+
 fn collect_beamng_roots(base: &Path, results: &mut Vec<PathBuf>) {
     if !base.exists() {
         return;
@@ -277,7 +470,7 @@ fn read_startup_ini_user_path(base: &Path) -> Option<PathBuf> {
             if k.trim().eq_ignore_ascii_case("userpath") {
                 let raw = v.trim().trim_matches('"').trim_matches('\'').trim();
                 if !raw.is_empty() {
-                    return Some(PathBuf::from(raw));
+                    return validate_existing_dir_path(raw).ok();
                 }
             }
         }
@@ -410,12 +603,19 @@ if ($result -eq [System.Windows.Forms.DialogResult]::OK -and $dlg.SelectedPath) 
   Write-Output "CANCEL"
 }
 "#;
-    let mut cmd = std::process::Command::new("powershell");
+    let ps_exe = resolve_windows_system_exe(
+        r"System32\WindowsPowerShell\v1.0\powershell.exe",
+        "powershell",
+    );
+    let mut cmd = std::process::Command::new(ps_exe);
     cmd.args(["-NoProfile", "-STA", "-Command", script])
         .env("RLS_PICK_TITLE", title)
         .creation_flags(CREATE_NO_WINDOW);
-    if let Some(init) = initial_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        cmd.env("RLS_PICK_INIT", init);
+    if let Some(valid_init) = initial_path
+        .as_deref()
+        .and_then(|s| validate_existing_dir_path(s).ok())
+    {
+        cmd.env("RLS_PICK_INIT", strip_verbatim_prefix(&valid_init));
     } else {
         cmd.env_remove("RLS_PICK_INIT");
     }
@@ -445,12 +645,16 @@ if ($result -eq [System.Windows.Forms.DialogResult]::OK -and $dlg.SelectedPath) 
                     error: None,
                 }
             } else {
-                let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                let stderr = sanitize_error_msg(&String::from_utf8_lossy(&output.stderr));
                 PickFolderResult {
                     cancelled: true,
                     path: None,
                     error: Some(if stderr.is_empty() {
-                        "Failed to open folder picker.".to_string()
+                        if en {
+                            "Failed to open folder picker.".to_string()
+                        } else {
+                            "Gagal membuka pemilih folder.".to_string()
+                        }
                     } else {
                         stderr
                     }),
@@ -460,7 +664,7 @@ if ($result -eq [System.Windows.Forms.DialogResult]::OK -and $dlg.SelectedPath) 
         Err(e) => PickFolderResult {
             cancelled: true,
             path: None,
-            error: Some(e.to_string()),
+            error: Some(sanitize_error_msg(&e.to_string())),
         },
     }
 }
@@ -489,42 +693,62 @@ async fn pick_beamng_lua_folder(
         .unwrap_or_else(|e| PickFolderResult {
             cancelled: true,
             path: None,
-            error: Some(e.to_string()),
+            error: Some(sanitize_error_msg(&e.to_string())),
         })
 }
 
+fn format_invalid_dir_error(reason: &str, en: bool) -> String {
+    match (reason, en) {
+        ("blocked_system_dir", true) => {
+            "System or root folders are not allowed. Please select your BeamNG user folder.".to_string()
+        }
+        ("blocked_system_dir", false) => {
+            "Folder sistem atau root drive tidak diizinkan. Pilih folder user BeamNG kamu.".to_string()
+        }
+        ("parent_traversal" | "invalid_chars" | "relative_path" | "path_too_long", true) => {
+            "Selected folder path is invalid. Click Choose Folder & Install Lua to pick it again.".to_string()
+        }
+        ("parent_traversal" | "invalid_chars" | "relative_path" | "path_too_long", false) => {
+            "Path folder pilihan tidak valid. Klik Pilih Folder & Pasang Lua untuk memilih ulang.".to_string()
+        }
+        ("not_a_directory", true) => {
+            "Selected path must be a folder, not a file.".to_string()
+        }
+        ("not_a_directory", false) => {
+            "Path pilihan harus berupa folder, bukan file.".to_string()
+        }
+        (_, true) => {
+            "Selected folder was not found. Click Choose Folder & Install Lua to pick it again.".to_string()
+        }
+        (_, false) => {
+            "Folder pilihan tidak ditemukan. Klik Pilih Folder & Pasang Lua untuk memilih ulang.".to_string()
+        }
+    }
+}
+
 #[tauri::command]
-fn install_beamng_lua(
-    lua_content: String,
-    custom_path: Option<String>,
-    lang: Option<String>,
-) -> InstallLuaResult {
+fn install_beamng_lua(custom_path: Option<String>, lang: Option<String>) -> InstallLuaResult {
     let en = lang.as_deref() == Some("en");
     let custom_trimmed = custom_path
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
 
-    let target_entries: Vec<(PathBuf, Option<PathBuf>)> = if let Some(raw_custom) = custom_trimmed {
-        let chosen = Path::new(raw_custom);
-        if !chosen.exists() {
-            return InstallLuaResult {
-                ok: false,
-                installed_paths: vec![],
-                message: if en {
-                    format!(
-                        "Selected folder was not found ({}). Click Choose Folder & Install Lua to pick it again.",
-                        raw_custom
-                    )
-                } else {
-                    format!(
-                        "Folder pilihan tidak ditemukan ({}). Klik Pilih Folder & Pasang Lua untuk memilih ulang.",
-                        raw_custom
-                    )
-                },
-            };
-        }
-        resolve_custom_lua_target_dirs(chosen)
+    let target_entries: Vec<(PathBuf, Option<PathBuf>, PathBuf)> = if let Some(raw_custom) = custom_trimmed {
+        let canonical_chosen = match validate_existing_dir_path(raw_custom) {
+            Ok(p) => p,
+            Err(reason) => {
+                return InstallLuaResult {
+                    ok: false,
+                    installed_paths: vec![],
+                    message: format_invalid_dir_error(reason, en),
+                };
+            }
+        };
+        resolve_custom_lua_target_dirs(&canonical_chosen)
+            .into_iter()
+            .map(|(dir, root_opt)| (dir, root_opt, canonical_chosen.clone()))
+            .collect()
     } else {
         let dirs = find_beamng_user_dirs();
         if dirs.is_empty() {
@@ -539,46 +763,68 @@ fn install_beamng_lua(
             };
         }
         dirs.into_iter()
-            .map(|dir| (unpacked_mod_lua_dir(&dir), Some(dir)))
+            .filter_map(|dir| {
+                let canonical = fs::canonicalize(&dir).ok()?;
+                if !canonical.is_dir() || is_blocked_system_dir(&canonical) {
+                    return None;
+                }
+                Some((unpacked_mod_lua_dir(&canonical), Some(canonical.clone()), canonical))
+            })
             .collect()
     };
 
     let mut installed = Vec::new();
     let mut last_err = String::new();
-    for (target_dir, root_opt) in target_entries {
+    for (target_dir, root_opt, base_dir) in target_entries {
+        if let Err(reason) = ensure_no_symlink_components_within(&base_dir, &target_dir) {
+            last_err = reason.to_string();
+            continue;
+        }
         if let Err(e) = fs::create_dir_all(&target_dir) {
-            last_err = e.to_string();
+            last_err = sanitize_error_msg(&e.to_string());
             continue;
         }
         let target_file = target_dir.join("rls_telemetry_sender.lua");
-        match fs::write(&target_file, lua_content.as_bytes()) {
-            Ok(_) => {
+        if let Err(reason) = ensure_no_symlink_components_within(&base_dir, &target_file) {
+            last_err = reason.to_string();
+            continue;
+        }
+        match atomic_write_file(&target_file, OFFICIAL_LUA_SCRIPT.as_bytes()) {
+            Ok(()) => {
                 if let Some(root) = root_opt {
                     let mod_root = root.join("mods").join("unpacked").join("rls_telemetry");
-                    let info_json = json!({
-                        "name": "RLS Telemetry Sender",
-                        "author": "BeamNG RLS Mechanic Companion",
-                        "description": "Streams live 4-wheel suspension, slip, AFR, and G-force telemetry over local UDP 127.0.0.1:4446.",
-                        "version": "1.1.3"
-                    });
-                    let _ = fs::write(
-                        mod_root.join("info.json"),
-                        serde_json::to_string_pretty(&info_json).unwrap_or_default(),
-                    );
-                    // Clean up legacy loose file to prevent double-loading.
+                    let info_path = mod_root.join("info.json");
+                    if ensure_no_symlink_components_within(&base_dir, &info_path).is_ok() {
+                        let info_json = json!({
+                            "name": "RLS Telemetry Sender",
+                            "author": "BeamNG RLS Mechanic Companion",
+                            "description": "Streams live 4-wheel suspension, slip, AFR, and G-force telemetry over local UDP 127.0.0.1:4446.",
+                            "version": env!("CARGO_PKG_VERSION")
+                        });
+                        if let Ok(serialized) = serde_json::to_string_pretty(&info_json) {
+                            if let Err(e) = atomic_write_file(&info_path, serialized.as_bytes()) {
+                                last_err = e;
+                            }
+                        }
+                    }
+                    // Clean up legacy loose file to prevent double-loading (never follow symlinks).
                     let legacy_loose = root
                         .join("lua")
                         .join("vehicle")
                         .join("extensions")
                         .join("auto")
                         .join("rls_telemetry_sender.lua");
-                    if legacy_loose.exists() {
-                        let _ = fs::remove_file(legacy_loose);
+                    if ensure_no_symlink_components_within(&base_dir, &legacy_loose).is_ok() {
+                        if let Ok(meta) = fs::symlink_metadata(&legacy_loose) {
+                            if meta.file_type().is_file() {
+                                let _ = fs::remove_file(legacy_loose);
+                            }
+                        }
                     }
                 }
-                installed.push(target_file.to_string_lossy().to_string());
+                installed.push(strip_verbatim_prefix(&target_file));
             }
-            Err(e) => last_err = e.to_string(),
+            Err(e) => last_err = e,
         }
     }
 
@@ -618,33 +864,50 @@ fn open_beamng_lua_folder(custom_path: Option<String>) -> bool {
         .map(str::trim)
         .filter(|s| !s.is_empty());
 
-    let first_target = if let Some(raw_custom) = custom_trimmed {
-        let chosen = Path::new(raw_custom);
-        if !chosen.exists() {
-            None
-        } else {
-            resolve_custom_lua_target_dirs(chosen)
-                .into_iter()
-                .next()
-                .map(|(dir, _)| dir)
-        }
-    } else {
-        find_beamng_user_dirs()
+    let first_entry: Option<(PathBuf, PathBuf)> = if let Some(raw_custom) = custom_trimmed {
+        let canonical_chosen = match validate_existing_dir_path(raw_custom) {
+            Ok(p) => p,
+            Err(_) => return false,
+        };
+        resolve_custom_lua_target_dirs(&canonical_chosen)
             .into_iter()
             .next()
-            .map(|first| unpacked_mod_lua_dir(&first))
+            .map(|(dir, _)| (dir, canonical_chosen))
+    } else {
+        find_beamng_user_dirs().into_iter().find_map(|first| {
+            let canonical = fs::canonicalize(&first).ok()?;
+            if !canonical.is_dir() || is_blocked_system_dir(&canonical) {
+                return None;
+            }
+            Some((unpacked_mod_lua_dir(&canonical), canonical))
+        })
     };
 
-    if let Some(target) = first_target {
-        let _ = fs::create_dir_all(&target);
+    if let Some((target, base_dir)) = first_entry {
+        if ensure_no_symlink_components_within(&base_dir, &target).is_err() {
+            return false;
+        }
+        if fs::create_dir_all(&target).is_err() {
+            return false;
+        }
+        let display_target = strip_verbatim_prefix(&target);
+        if display_target.is_empty()
+            || display_target.starts_with('-')
+            || display_target.starts_with('/')
+        {
+            return false;
+        }
         #[cfg(target_os = "windows")]
         {
-            let _ = std::process::Command::new("explorer").arg(&target).spawn();
-            return true;
+            let explorer = resolve_windows_system_exe("explorer.exe", "explorer");
+            return std::process::Command::new(explorer)
+                .arg(&display_target)
+                .spawn()
+                .is_ok();
         }
         #[cfg(not(target_os = "windows"))]
         {
-            let _ = target;
+            let _ = display_target;
             return false;
         }
     }
@@ -848,22 +1111,75 @@ fn extract_semver_from_str(s: &str) -> Option<String> {
 }
 
 fn is_allowed_github_url(url: &str) -> bool {
-    let lower = url.to_ascii_lowercase();
-    if lower.is_empty()
-        || lower
-            .chars()
-            .any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '\\') || c.is_control())
-    {
+    if url.is_empty() || url.len() > MAX_URL_LEN {
         return false;
     }
+    if url.chars().any(|c| {
+        !c.is_ascii()
+            || c.is_whitespace()
+            || c.is_control()
+            || matches!(c, '"' | '\'' | '`' | '\\')
+    }) {
+        return false;
+    }
+
+    let Some(after_scheme) = url
+        .get(..8)
+        .filter(|p| p.eq_ignore_ascii_case("https://"))
+        .and_then(|_| url.get(8..))
+    else {
+        return false;
+    };
+
+    let split_idx = after_scheme
+        .find(|c| matches!(c, '/' | '?' | '#'))
+        .unwrap_or(after_scheme.len());
+    let authority = &after_scheme[..split_idx];
+    if authority.contains('@') || authority.contains(':') {
+        return false;
+    }
+    let host_lower = authority.to_ascii_lowercase();
+
+    let rest = &after_scheme[split_idx..];
+    let path_end = rest.find(|c| matches!(c, '?' | '#')).unwrap_or(rest.len());
+    let path_only = &rest[..path_end];
+
+    let mut segments = Vec::new();
+    for seg in path_only.split('/') {
+        if seg.is_empty() {
+            continue;
+        }
+        let seg_lower = seg.to_ascii_lowercase();
+        if seg == "."
+            || seg == ".."
+            || seg_lower.contains("%2e")
+            || seg_lower.contains("%2f")
+            || seg_lower.contains("%5c")
+        {
+            return false;
+        }
+        segments.push(seg_lower);
+    }
+
     for repo in ALLOWED_GITHUB_REPOS {
-        let r = repo.to_ascii_lowercase();
-        let web_base = format!("https://github.com/{}", r);
-        let api_base = format!("https://api.github.com/repos/{}", r);
-        if lower == web_base
-            || lower.starts_with(&format!("{}/", web_base))
-            || lower == api_base
-            || lower.starts_with(&format!("{}/", api_base))
+        let mut parts = repo.split('/');
+        let (Some(owner), Some(name)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        let owner_l = owner.to_ascii_lowercase();
+        let name_l = name.to_ascii_lowercase();
+        if host_lower == "github.com"
+            && segments.len() >= 2
+            && segments[0] == owner_l
+            && segments[1] == name_l
+        {
+            return true;
+        }
+        if host_lower == "api.github.com"
+            && segments.len() >= 3
+            && segments[0] == "repos"
+            && segments[1] == owner_l
+            && segments[2] == name_l
         {
             return true;
         }
@@ -1613,7 +1929,8 @@ fn open_external_url(url: String) -> bool {
     }
     #[cfg(target_os = "windows")]
     {
-        return std::process::Command::new("explorer")
+        let explorer = resolve_windows_system_exe("explorer.exe", "explorer");
+        return std::process::Command::new(explorer)
             .arg(&url)
             .spawn()
             .is_ok();
@@ -1665,4 +1982,103 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("Failed to start BeamNG RLS Mechanic Companion");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn official_lua_script_is_embedded() {
+        assert!(OFFICIAL_LUA_SCRIPT.contains("rls_telemetry_sender.lua"));
+        assert!(OFFICIAL_LUA_SCRIPT.contains("ensureUdp"));
+        assert!(OFFICIAL_LUA_SCRIPT.contains("udp:sendto"));
+    }
+
+    #[test]
+    fn allowed_github_url_accepts_official_and_blocks_bypasses() {
+        assert!(is_allowed_github_url(
+            "https://github.com/Aeulio/Aeulio-Companion/releases/download/latest/app.exe"
+        ));
+        assert!(is_allowed_github_url(
+            "https://api.github.com/repos/Aeulio/Aeulio-Companion/releases/assets/123"
+        ));
+        assert!(is_allowed_github_url(
+            "https://github.com/Aeulio/Companion-BeamNG/releases/tag/latest"
+        ));
+        assert!(!is_allowed_github_url(
+            "https://github.com/Aeulio/Aeulio-Companion/../../other/repo"
+        ));
+        assert!(!is_allowed_github_url(
+            "https://github.com/Aeulio/Aeulio-Companion/%2e%2e/other/repo"
+        ));
+        assert!(!is_allowed_github_url(
+            "https://github.com/Aeulio/Aeulio-Companion/%2fother"
+        ));
+        assert!(!is_allowed_github_url(
+            "https://user:pass@github.com/Aeulio/Aeulio-Companion/releases"
+        ));
+        assert!(!is_allowed_github_url(
+            "https://github.com:443/Aeulio/Aeulio-Companion/releases"
+        ));
+        assert!(!is_allowed_github_url(
+            "http://github.com/Aeulio/Aeulio-Companion/releases"
+        ));
+        assert!(!is_allowed_github_url(
+            "https://github.com/Aeulio/Aeulio-Companion-evil/releases"
+        ));
+        assert!(!is_allowed_github_url(
+            "https://github.com/Aeulio/Aeulio-Companion\\evil"
+        ));
+        let long_url = format!(
+            "https://github.com/Aeulio/Aeulio-Companion/releases/{}",
+            "a".repeat(MAX_URL_LEN)
+        );
+        assert!(!is_allowed_github_url(&long_url));
+    }
+
+    #[test]
+    fn validate_existing_dir_path_rejects_invalid_inputs() {
+        assert_eq!(validate_existing_dir_path(""), Err("empty_path"));
+        assert_eq!(validate_existing_dir_path("relative/path"), Err("relative_path"));
+        #[cfg(target_os = "windows")]
+        assert_eq!(
+            validate_existing_dir_path("C:\\BeamNG\\..\\Windows"),
+            Err("parent_traversal")
+        );
+        #[cfg(not(target_os = "windows"))]
+        assert_eq!(
+            validate_existing_dir_path("/tmp/../etc"),
+            Err("parent_traversal")
+        );
+        assert!(validate_existing_dir_path("/bad\0path").is_err());
+        assert!(validate_existing_dir_path(&"a".repeat(MAX_PATH_INPUT_LEN + 1)).is_err());
+    }
+
+    #[test]
+    fn sanitize_error_msg_strips_control_chars_and_bounds_length() {
+        let cleaned = sanitize_error_msg("err\nline2\x00\t  tail");
+        assert_eq!(cleaned, "err line2 tail");
+        let long = sanitize_error_msg(&"x".repeat(400));
+        assert_eq!(long.chars().count(), 240);
+    }
+
+    #[test]
+    fn atomic_write_and_confinement_work_in_temp_dir() {
+        let base = std::env::temp_dir().join(format!("aeulio_sec_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let canonical = fs::canonicalize(&base).unwrap();
+        let target = canonical.join("rls_telemetry_sender.lua");
+        assert!(ensure_no_symlink_components_within(&canonical, &target).is_ok());
+        assert!(ensure_no_symlink_components_within(&canonical, Path::new("C:\\outside")).is_err());
+        atomic_write_file(&target, b"local M = {}\nreturn M\n").unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "local M = {}\nreturn M\n");
+        atomic_write_file(&target, b"local M = { ok = true }\nreturn M\n").unwrap();
+        assert_eq!(
+            fs::read_to_string(&target).unwrap(),
+            "local M = { ok = true }\nreturn M\n"
+        );
+        let _ = fs::remove_dir_all(&base);
+    }
 }

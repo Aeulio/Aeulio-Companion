@@ -6,6 +6,7 @@ import {
   InstallUpdateResult,
   UpdateCheckResult,
   checkGithubUpdateWeb,
+  isAllowedGithubUrl,
 } from './appUpdate';
 
 export interface NativeUdpStatus {
@@ -229,7 +230,6 @@ export async function pickBeamngLuaFolder(
 }
 
 export async function installBeamngLuaExtension(
-  luaContent: string,
   lang: 'en' | 'id' = 'id',
   customPath?: string | null
 ): Promise<InstallLuaResult | null> {
@@ -237,7 +237,6 @@ export async function installBeamngLuaExtension(
   try {
     const { invoke } = await import('@tauri-apps/api/core');
     return await invoke<InstallLuaResult>('install_beamng_lua', {
-      luaContent,
       customPath: customPath ?? null,
       lang,
     });
@@ -333,6 +332,9 @@ export async function downloadAndInstallUpdate(
 }
 
 export async function openExternalUrl(url: string): Promise<boolean> {
+  if (!isAllowedGithubUrl(url)) {
+    return false;
+  }
   if (isTauriRuntime()) {
     try {
       const { invoke } = await import('@tauri-apps/api/core');

@@ -131,7 +131,7 @@ export function SettingsPage({
     if (!inDesktopApp) return;
     let disposed = false;
     setLuaInstalling(true);
-    installBeamngLuaExtension(BEAMNG_LUA_TELEMETRY_SCRIPT, lang, customLuaDir).then((res) => {
+    installBeamngLuaExtension(lang, customLuaDir).then((res) => {
       if (disposed) return;
       setLuaInstallResult(res);
       setLuaInstalling(false);
@@ -172,7 +172,7 @@ export function SettingsPage({
 
   const handleInstallLua = async () => {
     setLuaInstalling(true);
-    const res = await installBeamngLuaExtension(BEAMNG_LUA_TELEMETRY_SCRIPT, lang, customLuaDir);
+    const res = await installBeamngLuaExtension(lang, customLuaDir);
     setLuaInstallResult(res);
     setLuaInstalling(false);
   };
@@ -215,7 +215,7 @@ export function SettingsPage({
     setSavedBeamngLuaFolder(picked.path);
     setCustomLuaDir(picked.path);
     setLuaInstalling(true);
-    const res = await installBeamngLuaExtension(BEAMNG_LUA_TELEMETRY_SCRIPT, lang, picked.path);
+    const res = await installBeamngLuaExtension(lang, picked.path);
     setLuaInstallResult(res);
     setLuaInstalling(false);
   };
@@ -224,7 +224,7 @@ export function SettingsPage({
     setSavedBeamngLuaFolder(null);
     setCustomLuaDir(null);
     setLuaInstalling(true);
-    const res = await installBeamngLuaExtension(BEAMNG_LUA_TELEMETRY_SCRIPT, lang, null);
+    const res = await installBeamngLuaExtension(lang, null);
     setLuaInstallResult(res);
     setLuaInstalling(false);
   };

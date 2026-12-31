@@ -3,5 +3,8 @@
   "identifier": "default",
   "description": "Default capability for BeamNG RLS Mechanic Companion main window",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
 }

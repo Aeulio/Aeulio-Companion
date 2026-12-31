@@ -7,22 +7,68 @@ export const ALLOWED_GITHUB_REPOS = [
 export const GITHUB_RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases`;
 export const GITHUB_LATEST_RELEASE_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
 
+const MAX_EXTERNAL_URL_LEN = 2048;
+
 export function isAllowedGithubUrl(url: string): boolean {
-  if (!url || /[\s"'`\\\r\n\t]/.test(url)) return false;
-  const lower = url.toLowerCase();
-  for (const repo of ALLOWED_GITHUB_REPOS) {
-    const r = repo.toLowerCase();
-    const webBase = `https://github.com/${r}`;
-    const apiBase = `https://api.github.com/repos/${r}`;
+  if (!url || url.length > MAX_EXTERNAL_URL_LEN) return false;
+  if (/[\s"'`\\]/.test(url)) return false;
+  for (let i = 0; i < url.length; i++) {
+    const code = url.charCodeAt(i);
+    if (code <= 0x1f || code >= 0x7f) return false;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+
+  if (parsed.protocol !== 'https:') return false;
+  if (parsed.username !== '' || parsed.password !== '' || parsed.port !== '') return false;
+
+  const rawAfterScheme = url.slice('https://'.length);
+  const rawPathStart = rawAfterScheme.search(/[/?#]/);
+  const rawAuthority = rawPathStart === -1 ? rawAfterScheme : rawAfterScheme.slice(0, rawPathStart);
+  if (rawAuthority.includes('@') || rawAuthority.includes(':')) return false;
+
+  const rawPathPart = rawPathStart === -1 ? '' : rawAfterScheme.slice(rawPathStart);
+  const rawPathOnly = rawPathPart.split(/[?#]/, 1)[0];
+  const rawSegments = rawPathOnly.split('/').filter((s) => s.length > 0);
+  for (const seg of rawSegments) {
+    const segLower = seg.toLowerCase();
     if (
-      lower === webBase ||
-      lower.startsWith(`${webBase}/`) ||
-      lower === apiBase ||
-      lower.startsWith(`${apiBase}/`)
+      seg === '.' ||
+      seg === '..' ||
+      segLower.includes('%2e') ||
+      segLower.includes('%2f') ||
+      segLower.includes('%5c')
+    ) {
+      return false;
+    }
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  const segments = parsed.pathname
+    .split('/')
+    .filter((s) => s.length > 0)
+    .map((s) => s.toLowerCase());
+
+  for (const repo of ALLOWED_GITHUB_REPOS) {
+    const [owner, name] = repo.toLowerCase().split('/');
+    if (host === 'github.com' && segments[0] === owner && segments[1] === name) {
+      return true;
+    }
+    if (
+      host === 'api.github.com' &&
+      segments[0] === 'repos' &&
+      segments[1] === owner &&
+      segments[2] === name
     ) {
       return true;
     }
   }
+
   return false;
 }
 

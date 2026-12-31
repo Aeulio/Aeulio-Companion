@@ -137,6 +137,38 @@ test('isAllowedGithubUrl mengizinkan repo resmi & alias lama, menolak URL asing/
     isAllowedGithubUrl('https://evil.com/Aeulio/Aeulio-Companion/app.exe'),
     false
   );
+  assert.equal(
+    isAllowedGithubUrl('https://github.com/Aeulio/Aeulio-Companion/../../other/repo'),
+    false
+  );
+  assert.equal(
+    isAllowedGithubUrl('https://github.com/Aeulio/Aeulio-Companion/%2e%2e/other/repo'),
+    false
+  );
+  assert.equal(
+    isAllowedGithubUrl('https://github.com/Aeulio/Aeulio-Companion/%2fother'),
+    false
+  );
+  assert.equal(
+    isAllowedGithubUrl('https://user:pass@github.com/Aeulio/Aeulio-Companion/releases'),
+    false
+  );
+  assert.equal(
+    isAllowedGithubUrl('https://github.com:443/Aeulio/Aeulio-Companion/releases'),
+    false
+  );
+  assert.equal(
+    isAllowedGithubUrl('http://github.com/Aeulio/Aeulio-Companion/releases'),
+    false
+  );
+  assert.equal(
+    isAllowedGithubUrl('https://github.com/Aeulio/Aeulio-Companion\\evil'),
+    false
+  );
+  assert.equal(
+    isAllowedGithubUrl(`https://github.com/Aeulio/Aeulio-Companion/releases/${'a'.repeat(2048)}`),
+    false
+  );
 });
 
 test('localizeUpdateMessage & checkGithubUpdateWeb mengikuti bahasa EN vs ID', async () => {

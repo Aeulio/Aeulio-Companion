@@ -48,7 +48,6 @@ import {
 import { createBlankDragLab } from './utils/dragBenchmark';
 import { getGoalLabTabLabel } from './utils/goalBenchmark';
 import { evaluateMechanicAdvice } from './utils/mechanicEngine';
-import { BEAMNG_LUA_TELEMETRY_SCRIPT } from './data/telemetryScripts';
 import {
   GarageStoreState,
   SavedProject,
@@ -219,7 +218,7 @@ export default function App() {
   useEffect(() => {
     if (!isTauriRuntime()) return;
     const savedLuaDir = getSavedBeamngLuaFolder();
-    void installBeamngLuaExtension(BEAMNG_LUA_TELEMETRY_SCRIPT, lang, savedLuaDir);
+    void installBeamngLuaExtension(lang, savedLuaDir);
     // Run once on startup
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
