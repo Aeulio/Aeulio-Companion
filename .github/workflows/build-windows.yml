@@ -35,6 +35,11 @@ jobs:
         with:
           node-version: 22
 
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
 
@@ -44,7 +49,7 @@ jobs:
           workspaces: './src-tauri -> target'
 
       - name: Install frontend dependencies
-        run: npm install --legacy-peer-deps --no-audit --no-fund
+        run: bun install --frozen-lockfile
 
       - name: Build web frontend (Vite for Tauri)
         env:
@@ -52,14 +57,14 @@ jobs:
           VITE_BUILD_SHA: ${{ steps.meta.outputs.sha }}
           VITE_BUILD_RUN: ${{ steps.meta.outputs.run }}
           VITE_BUILD_TIME: ${{ steps.meta.outputs.published }}
-        run: npm run build
+        run: bun run build
 
       - name: Build Tauri Windows Installer (.exe & .msi)
         env:
           VITE_BUILD_SHA: ${{ steps.meta.outputs.sha }}
           VITE_BUILD_RUN: ${{ steps.meta.outputs.run }}
           VITE_BUILD_TIME: ${{ steps.meta.outputs.published }}
-        run: npx --yes @tauri-apps/cli@2 build --bundles nsis,msi --verbose
+        run: bunx @tauri-apps/cli@2 build --bundles nsis,msi --verbose
 
       - name: Generate version manifest & release notes
         shell: pwsh
