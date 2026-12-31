@@ -81,6 +81,7 @@ export function updateTelemetrySession(
   if (
     packet.oilPressureBar !== null &&
     packet.oilPressureBar !== undefined &&
+    packet.oilPressureBar > 0 &&
     packet.rpm > 1200
   ) {
     next.minOilPressureBar =

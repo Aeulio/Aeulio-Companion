@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  createAlertStabilizerState,
   createIdleTelemetryPacket,
   evaluateLiveTelemetryAlerts,
   generateDemoTelemetryPacket,
   normalizeTelemetryPacket,
+  updateAlertStabilizer,
 } from './telemetryAnalyzer.ts';
 
 test('normalizeTelemetryPacket safely merges OutGauge & Extended Lua fields', () => {
@@ -119,4 +121,76 @@ test('BEAMNG_LUA_TELEMETRY_SCRIPT includes UDP lifecycle, error logging, and unp
   assert.ok(BEAMNG_LUA_TELEMETRY_SCRIPT.includes('mods/unpacked/rls_telemetry'));
   assert.ok(BEAMNG_LUA_TELEMETRY_SCRIPT.includes('-nosandbox'));
 });
+
+test('updateAlertStabilizer suppresses brief warning spikes and holds active alerts cleanly', () => {
+  const warning = { id: 'bottom-out', severity: 'warning' as const, message: 'Bump hit' };
+  const critical = { id: 'lean-boost', severity: 'critical' as const, message: 'Lean AFR' };
+
+  let st = createAlertStabilizerState();
+
+  // Brief 1-frame warning spike (0ms) should NOT display yet
+  let res = updateAlertStabilizer(st, [warning], 1000, { warningConfirmMs: 280, warningHoldMs: 3500 });
+  st = res.state;
+  assert.equal(res.visible.length, 0);
+
+  // If it clears right away (100ms), it disappears silently without flickering
+  res = updateAlertStabilizer(st, [], 1100, { warningConfirmMs: 280, warningHoldMs: 3500 });
+  st = res.state;
+  assert.equal(res.visible.length, 0);
+
+  // Sustained warning (>= 280ms) becomes visible
+  res = updateAlertStabilizer(st, [warning], 2000, { warningConfirmMs: 280, warningHoldMs: 3500 });
+  st = res.state;
+  assert.equal(res.visible.length, 0);
+  res = updateAlertStabilizer(st, [warning], 2300, { warningConfirmMs: 280, warningHoldMs: 3500 });
+  st = res.state;
+  assert.equal(res.visible.length, 1);
+  assert.equal(res.visible[0].id, 'bottom-out');
+
+  // Once shown, it holds steady across a brief clearing window (2s < 3.5s)
+  res = updateAlertStabilizer(st, [], 4300, { warningConfirmMs: 280, warningHoldMs: 3500 });
+  st = res.state;
+  assert.equal(res.visible.length, 1);
+
+  // Critical alert appears immediately and sorts ahead of warnings
+  res = updateAlertStabilizer(st, [critical], 4400, { warningConfirmMs: 280, warningHoldMs: 3500, criticalHoldMs: 4500 });
+  st = res.state;
+  assert.equal(res.visible[0].id, 'lean-boost');
+  assert.equal(res.visible[1].id, 'bottom-out');
+
+  // After hold expires, warning clears while critical remains held until 8900ms
+  res = updateAlertStabilizer(st, [], 6000, { warningConfirmMs: 280, warningHoldMs: 3500, criticalHoldMs: 4500 });
+  st = res.state;
+  assert.equal(res.visible.length, 1);
+  assert.equal(res.visible[0].id, 'lean-boost');
+
+  // After critical hold expires, everything clears cleanly
+  res = updateAlertStabilizer(st, [], 9000, { warningConfirmMs: 280, warningHoldMs: 3500, criticalHoldMs: 4500 });
+  assert.equal(res.visible.length, 0);
+});
+
+test('normalizeTelemetryPacket and alerts ignore BeamNG OutGauge dummy 0.0 oil pressure', () => {
+  const idle = createIdleTelemetryPacket(8600);
+  assert.equal(idle.oilPressureBar, null);
+
+  const outgaugeZero = normalizeTelemetryPacket(
+    { source: 'outgauge', rpm: 8573, oilPressureBar: 0, oilTempC: 109 },
+    idle,
+    8600
+  );
+  assert.equal(outgaugeZero.oilPressureBar, null);
+  const zeroAlerts = evaluateLiveTelemetryAlerts(outgaugeZero, 10.6);
+  assert.ok(!zeroAlerts.some((a) => a.id === 'low-oil-pressure'));
+
+  const realLow = normalizeTelemetryPacket(
+    { source: 'extended', rpm: 4500, oilPressureBar: 0.85 },
+    outgaugeZero,
+    8600
+  );
+  assert.equal(realLow.oilPressureBar, 0.85);
+  const realAlerts = evaluateLiveTelemetryAlerts(realLow, 10.6);
+  assert.ok(realAlerts.some((a) => a.id === 'low-oil-pressure'));
+});
+
+
 

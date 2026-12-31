@@ -15,10 +15,13 @@ import {
   NativeUdpStatus,
 } from '../utils/tauriBridge';
 import {
+  AlertStabilizerState,
+  createAlertStabilizerState,
   createIdleTelemetryPacket,
   evaluateLiveTelemetryAlerts,
   LiveTelemetryAlert,
   normalizeTelemetryPacket,
+  updateAlertStabilizer,
 } from '../utils/telemetryAnalyzer';
 import {
   createEmptyTelemetrySession,
@@ -82,6 +85,7 @@ export function useLiveTelemetry({
 
   const wsRef = useRef<WebSocket | null>(null);
   const autoTuneCooldownRef = useRef<Record<string, number>>({});
+  const alertStabilizerRef = useRef<AlertStabilizerState>(createAlertStabilizerState());
   const prevTimestampRef = useRef<number | null>(null);
   const sessionRef = useRef<TelemetrySessionSummary>(session);
   const watchModeRef = useRef<TelemetryWatchMode>(watchMode);
@@ -91,6 +95,7 @@ export function useLiveTelemetry({
   const autoTuneEnabledRef = useRef(autoTuneEnabled);
   const onAutoTuneEventRef = useRef(onAutoTuneEvent);
   const seqRef = useRef(0);
+  const [liveAlerts, setLiveAlerts] = useState<LiveTelemetryAlert[]>([]);
 
   useEffect(() => {
     tuneRef.current = tune;
@@ -284,17 +289,88 @@ export function useLiveTelemetry({
 
   const isLiveConnected = wsConnected || nativeActive;
 
+  useEffect(() => {
+    const syncAlerts = () => {
+      if (!isLiveConnected) {
+        alertStabilizerRef.current = createAlertStabilizerState();
+        setLiveAlerts((prev) => (prev.length === 0 ? prev : []));
+        return;
+      }
+      const raw = evaluateLiveTelemetryAlerts(packet, tune.engine.targetAfr, lang);
+      const { state, visible } = updateAlertStabilizer(
+        alertStabilizerRef.current,
+        raw,
+        Date.now()
+      );
+      alertStabilizerRef.current = state;
+      setLiveAlerts((prev) => {
+        if (
+          prev.length === visible.length &&
+          prev.every(
+            (a, i) =>
+              a.id === visible[i].id &&
+              a.severity === visible[i].severity &&
+              a.message === visible[i].message
+          )
+        ) {
+          return prev;
+        }
+        return visible;
+      });
+    };
+
+    syncAlerts();
+  }, [packet, isLiveConnected, tune.engine.targetAfr, lang]);
+
+  useEffect(() => {
+    if (!isLiveConnected) return;
+    const expireId = window.setInterval(() => {
+      if (Object.keys(alertStabilizerRef.current.entries).length === 0) return;
+      const { state } = updateAlertStabilizer(
+        alertStabilizerRef.current,
+        [],
+        Date.now()
+      );
+      // Only expire alerts that have actually elapsed past their hold window;
+      // preserve active entries updated within the last second by fresh packets.
+      const mergedEntries = { ...alertStabilizerRef.current.entries };
+      for (const id of Object.keys(mergedEntries)) {
+        const entry = mergedEntries[id];
+        if (!state.entries[id] && Date.now() - entry.lastSeenMs >= 1000) {
+          delete mergedEntries[id];
+        }
+      }
+      alertStabilizerRef.current = { entries: mergedEntries };
+      const nextVisible = Object.values(mergedEntries)
+        .filter((e) => e.shown)
+        .sort((a, b) => {
+          if (a.alert.severity !== b.alert.severity) {
+            return a.alert.severity === 'critical' ? -1 : 1;
+          }
+          return b.lastSeenMs - a.lastSeenMs;
+        })
+        .map((e) => e.alert);
+      setLiveAlerts((prev) => {
+        if (
+          prev.length === nextVisible.length &&
+          prev.every(
+            (a, i) =>
+              a.id === nextVisible[i].id &&
+              a.severity === nextVisible[i].severity &&
+              a.message === nextVisible[i].message
+          )
+        ) {
+          return prev;
+        }
+        return nextVisible;
+      });
+    }, 500);
+    return () => window.clearInterval(expireId);
+  }, [isLiveConnected]);
+
   const obd = useMemo(
     () => buildObdSnapshot(packet, setup, tune, lang),
     [packet, setup, tune, lang]
-  );
-
-  const liveAlerts = useMemo(
-    () =>
-      isLiveConnected
-        ? evaluateLiveTelemetryAlerts(packet, tune.engine.targetAfr, lang)
-        : [],
-    [packet, isLiveConnected, tune.engine.targetAfr, lang]
   );
 
   return {

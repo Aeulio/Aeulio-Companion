@@ -92,7 +92,7 @@ export function createIdleTelemetryPacket(redlineRpm: number): TelemetryPacket {
     clutch: 0,
     timestamp: 0,
     source: 'idle',
-    oilPressureBar: 1.4,
+    oilPressureBar: null,
     afr: null,
     afrEstimated: false,
     ignitionTimingDeg: null,
@@ -172,7 +172,11 @@ export function normalizeTelemetryPacket(
     clutch: clamp(toFiniteNumber(obj.clutch) ?? prev.clutch, 0, 1),
     timestamp: toFiniteNumber(obj.timestamp) ?? Date.now(),
     source,
-    oilPressureBar: toFiniteNumber(obj.oilPressureBar) ?? prev.oilPressureBar ?? null,
+    oilPressureBar: (() => {
+      const rawOil = toFiniteNumber(obj.oilPressureBar);
+      if (rawOil !== null && rawOil > 0) return rawOil;
+      return prev.source === 'idle' ? null : (prev.oilPressureBar ?? null);
+    })(),
     afr: toFiniteNumber(obj.afr) ?? prev.afr ?? null,
     afrEstimated:
       typeof obj.afrEstimated === 'boolean' ? obj.afrEstimated : prev.afrEstimated ?? false,
@@ -412,7 +416,13 @@ export function evaluateLiveTelemetryAlerts(
     });
   }
 
-  if (packet.oilPressureBar !== null && packet.oilPressureBar !== undefined && packet.rpm > 2000 && packet.oilPressureBar < 1.2) {
+  if (
+    packet.oilPressureBar !== null &&
+    packet.oilPressureBar !== undefined &&
+    packet.oilPressureBar > 0 &&
+    packet.rpm > 2000 &&
+    packet.oilPressureBar < 1.2
+  ) {
     alerts.push({
       id: 'low-oil-pressure',
       severity: 'critical',
@@ -465,3 +475,83 @@ export function evaluateLiveTelemetryAlerts(
 
   return alerts;
 }
+
+export interface AlertStabilizerEntry {
+  alert: LiveTelemetryAlert;
+  firstSeenMs: number;
+  lastSeenMs: number;
+  shown: boolean;
+}
+
+export interface AlertStabilizerState {
+  entries: Record<string, AlertStabilizerEntry>;
+}
+
+export const ALERT_WARNING_CONFIRM_MS = 280;
+export const ALERT_WARNING_HOLD_MS = 3500;
+export const ALERT_CRITICAL_HOLD_MS = 4500;
+
+export function createAlertStabilizerState(): AlertStabilizerState {
+  return { entries: {} };
+}
+
+export function updateAlertStabilizer(
+  prev: AlertStabilizerState,
+  rawAlerts: LiveTelemetryAlert[],
+  nowMs: number,
+  options?: {
+    warningConfirmMs?: number;
+    warningHoldMs?: number;
+    criticalHoldMs?: number;
+  }
+): { state: AlertStabilizerState; visible: LiveTelemetryAlert[] } {
+  const warningConfirmMs = options?.warningConfirmMs ?? ALERT_WARNING_CONFIRM_MS;
+  const warningHoldMs = options?.warningHoldMs ?? ALERT_WARNING_HOLD_MS;
+  const criticalHoldMs = options?.criticalHoldMs ?? ALERT_CRITICAL_HOLD_MS;
+
+  const nextEntries: Record<string, AlertStabilizerEntry> = {};
+  const rawIds = new Set<string>();
+
+  for (const alert of rawAlerts) {
+    rawIds.add(alert.id);
+    const existing = prev.entries[alert.id];
+    if (existing) {
+      const sustained =
+        alert.severity === 'critical' || nowMs - existing.firstSeenMs >= warningConfirmMs;
+      nextEntries[alert.id] = {
+        alert,
+        firstSeenMs: existing.firstSeenMs,
+        lastSeenMs: nowMs,
+        shown: existing.shown || sustained,
+      };
+    } else {
+      nextEntries[alert.id] = {
+        alert,
+        firstSeenMs: nowMs,
+        lastSeenMs: nowMs,
+        shown: alert.severity === 'critical' || warningConfirmMs <= 0,
+      };
+    }
+  }
+
+  for (const [id, entry] of Object.entries(prev.entries)) {
+    if (rawIds.has(id) || !entry.shown) continue;
+    const holdMs = entry.alert.severity === 'critical' ? criticalHoldMs : warningHoldMs;
+    if (nowMs - entry.lastSeenMs < holdMs) {
+      nextEntries[id] = entry;
+    }
+  }
+
+  const visible = Object.values(nextEntries)
+    .filter((entry) => entry.shown)
+    .sort((a, b) => {
+      if (a.alert.severity !== b.alert.severity) {
+        return a.alert.severity === 'critical' ? -1 : 1;
+      }
+      return b.lastSeenMs - a.lastSeenMs;
+    })
+    .map((entry) => entry.alert);
+
+  return { state: { entries: nextEntries }, visible };
+}
+

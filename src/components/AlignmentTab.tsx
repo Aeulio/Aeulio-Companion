@@ -1,5 +1,6 @@
 import { MessageCircle, RotateCcw } from 'lucide-react';
 import { getGoalTargetBands } from '../data/presets';
+import { applyVehicleLimitsToBands, getVehicleLimits } from '../data/vehicleLimits';
 import {
   AlignmentTune,
   GoalTargetBands,
@@ -31,7 +32,11 @@ export function AlignmentTab({
   const { lang } = useI18n();
   const en = lang === 'en';
   const optActive = Boolean(optimization?.requested);
-  const bands = getGoalTargetBands(setup.goal, setup.drivetrain);
+  const vehicleLimits = getVehicleLimits(setup.carName);
+  const bands = applyVehicleLimitsToBands(
+    getGoalTargetBands(setup.goal, setup.drivetrain),
+    vehicleLimits
+  );
   const recBand = (key: keyof GoalTargetBands) => {
     if (!optActive) return { idealMin: undefined, idealMax: undefined };
     const custom = optimization?.customBands?.[key];
@@ -318,8 +323,8 @@ export function AlignmentTab({
           <SliderControl
             label="Setup-Specific Force Feedback Multiplier"
             value={values.ffbMultiplierPct}
-            min={20}
-            max={200}
+            min={vehicleLimits?.ffbMultiplierPct.min ?? 20}
+            max={vehicleLimits?.ffbMultiplierPct.max ?? 200}
             step={5}
             unit="%"
             defaultValue={optActive ? defaults.ffbMultiplierPct : undefined}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Flame, MessageCircle, RotateCcw, SlidersHorizontal, Table2, Volume2, Zap } from 'lucide-react';
 import { FUEL_GRADE_OPTIONS } from '../data/presets';
+import { getVehicleLimits } from '../data/vehicleLimits';
 import { DecelMode, EngineTune, OptimizationState, VehicleSetup } from '../types/tuning';
 import { useI18n } from '../i18n/I18nContext';
 import { FuelIgnitionMaps } from './FuelIgnitionMaps';
@@ -30,6 +31,7 @@ export function EngineTab({
   const { lang } = useI18n();
   const en = lang === 'en';
   const optActive = Boolean(optimization?.requested);
+  const vehicleLimits = getVehicleLimits(setup.carName);
   const isEv = setup.aspiration === 'ev';
   const isDiesel = setup.aspiration === 'diesel';
   const isBoosted =
@@ -345,8 +347,8 @@ export function EngineTab({
               <SliderControl
                 label="RPM Limit"
                 value={values.rpmLimit}
-                min={1800}
-                max={12000}
+                min={vehicleLimits?.rpmLimit.min ?? 1800}
+                max={vehicleLimits?.rpmLimit.max ?? 12000}
                 step={100}
                 unit="rpm"
                 defaultValue={optActive ? defaults.rpmLimit : undefined}
@@ -355,8 +357,8 @@ export function EngineTab({
               <SliderControl
                 label="RPM Limit Cut Time"
                 value={values.rpmCutTime}
-                min={0.01}
-                max={0.35}
+                min={vehicleLimits?.rpmCutTime.min ?? 0.01}
+                max={vehicleLimits?.rpmCutTime.max ?? 0.5}
                 step={0.01}
                 decimals={2}
                 unit="s"
@@ -408,8 +410,8 @@ export function EngineTab({
                   <SliderControl
                     label="Wastegate Pressure"
                     value={values.wastegatePsi}
-                    min={0}
-                    max={60}
+                    min={vehicleLimits?.wastegatePsi.min ?? 0}
+                    max={vehicleLimits?.wastegatePsi.max ?? 80}
                     step={0.5}
                     decimals={1}
                     unit="psi"
@@ -419,8 +421,8 @@ export function EngineTab({
                   <SliderControl
                     label="Turbo Target RPM"
                     value={values.turboTargetRpm}
-                    min={0}
-                    max={180000}
+                    min={vehicleLimits?.turboTargetRpm.min ?? 0}
+                    max={vehicleLimits?.turboTargetRpm.max ?? 200000}
                     step={1000}
                     unit="rpm"
                     defaultValue={optActive ? defaults.turboTargetRpm : undefined}
@@ -552,8 +554,8 @@ export function EngineTab({
               <SliderControl
                 label="Minimum Gear"
                 value={values.n2oMinGear}
-                min={1}
-                max={Math.max(6, gearCount)}
+                min={vehicleLimits?.n2oMinGear.min ?? 1}
+                max={vehicleLimits?.n2oMinGear.max ?? Math.max(6, gearCount)}
                 step={1}
                 unit="Gear"
                 defaultValue={optActive ? defaults.n2oMinGear : undefined}
@@ -565,8 +567,8 @@ export function EngineTab({
               <SliderControl
                 label={en ? 'Bottle Capacity' : 'Kapasitas Tabung'}
                 value={values.n2oBottleLiters}
-                min={5}
-                max={200}
+                min={vehicleLimits?.n2oBottleLiters.min ?? 5}
+                max={vehicleLimits?.n2oBottleLiters.max ?? 200}
                 step={1}
                 unit="Liters"
                 defaultValue={optActive ? defaults.n2oBottleLiters : undefined}
@@ -582,8 +584,8 @@ export function EngineTab({
               <SliderControl
                 label="Minimum RPM"
                 value={values.n2oMinRpm}
-                min={1000}
-                max={8000}
+                min={vehicleLimits?.n2oMinRpm.min ?? 1000}
+                max={vehicleLimits?.n2oMinRpm.max ?? 8000}
                 step={100}
                 unit="RPM"
                 defaultValue={optActive ? defaults.n2oMinRpm : undefined}

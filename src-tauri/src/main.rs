@@ -135,7 +135,11 @@ fn parse_outgauge_packet(buf: &[u8]) -> Option<Value> {
         "boostBar": (turbo_bar * 100.0).round() / 100.0,
         "engineTempC": (eng_temp * 10.0).round() / 10.0,
         "oilTempC": (oil_temp * 10.0).round() / 10.0,
-        "oilPressureBar": (oil_pressure * 100.0).round() / 100.0,
+        "oilPressureBar": if oil_pressure > 0.001 {
+            json!((oil_pressure * 100.0).round() / 100.0)
+        } else {
+            Value::Null
+        },
         "fuelPct": (fuel * 1000.0).round() / 10.0,
         "throttle": (throttle * 1000.0).round() / 1000.0,
         "brake": (brake * 1000.0).round() / 1000.0,

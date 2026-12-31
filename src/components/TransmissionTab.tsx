@@ -4,6 +4,7 @@ import {
   GEAR_COUNT_OPTIONS,
   TRANSMISSION_TYPE_OPTIONS,
 } from '../data/presets';
+import { getVehicleLimits } from '../data/vehicleLimits';
 import {
   DifferentialTune,
   GearCount,
@@ -48,6 +49,7 @@ export function TransmissionTab({
   const { lang } = useI18n();
   const en = lang === 'en';
   const optActive = Boolean(optimization?.requested);
+  const vehicleLimits = getVehicleLimits(setup.carName);
   const diffBand = (key: 'centerTorqueSplitPct' | 'centerPowerLockPct' | 'rearPowerLockPct') => {
     if (!optActive) return { idealMin: undefined, idealMax: undefined };
     return optimization?.customBands?.[key] ?? { idealMin: undefined, idealMax: undefined };
@@ -260,8 +262,8 @@ export function TransmissionTab({
               id="final-drive-input"
               type="number"
               step={0.05}
-              min={1.5}
-              max={7.5}
+              min={vehicleLimits?.frontFinalDrive.min ?? 1.5}
+              max={vehicleLimits?.frontFinalDrive.max ?? 7.5}
               value={values.finalDrive}
               onChange={(e) => {
                 const v = Number(e.target.value);
@@ -643,8 +645,8 @@ export function TransmissionTab({
                         type="number"
                         aria-label={en ? `Gear ${row.gearLabel} Ratio` : `Rasio Gigi ${row.gearLabel}`}
                         step={0.01}
-                        min={0.3}
-                        max={25}
+                        min={vehicleLimits?.gearRatio.min ?? 0.3}
+                        max={vehicleLimits?.gearRatio.max ?? 25}
                         value={row.ratio}
                         onChange={(e) =>
                           handleRatioChange(row.gearNumber - 1, Number(e.target.value))
@@ -683,8 +685,8 @@ export function TransmissionTab({
                     type="number"
                     aria-label={en ? 'Reverse Gear Ratio' : 'Rasio Gigi Reverse'}
                     step={0.05}
-                    min={1.0}
-                    max={8.0}
+                    min={vehicleLimits?.gearRatio.min ?? 1.0}
+                    max={vehicleLimits?.gearRatio.max ?? 8.0}
                     value={values.reverseRatio}
                     onChange={(e) => {
                       const v = Number(e.target.value);
@@ -796,8 +798,8 @@ export function TransmissionTab({
                 <SliderControl
                   label="Base Torque Split"
                   value={differentials.centerTorqueSplitPct}
-                  min={0}
-                  max={100}
+                  min={vehicleLimits?.centerTorqueSplitPct.min ?? 0}
+                  max={vehicleLimits?.centerTorqueSplitPct.max ?? 100}
                   step={1}
                   unit="%"
                   defaultValue={optActive ? defaultDifferentials.centerTorqueSplitPct : undefined}
@@ -831,8 +833,8 @@ export function TransmissionTab({
                 <SliderControl
                   label="Pre-load Torque"
                   value={differentials.centerPreloadNm}
-                  min={0}
-                  max={400}
+                  min={vehicleLimits?.centerPreloadNm.min ?? 0}
+                  max={vehicleLimits?.centerPreloadNm.max ?? 500}
                   step={5}
                   unit="N/m"
                   defaultValue={optActive ? defaultDifferentials.centerPreloadNm : undefined}
@@ -849,8 +851,8 @@ export function TransmissionTab({
                 <SliderControl
                   label="Final Drive Gear Ratio"
                   value={differentials.frontFinalDrive}
-                  min={1.5}
-                  max={7.5}
+                  min={vehicleLimits?.frontFinalDrive.min ?? 1.5}
+                  max={vehicleLimits?.frontFinalDrive.max ?? 7.5}
                   step={0.01}
                   unit=":1"
                   defaultValue={optActive ? defaultDifferentials.frontFinalDrive : undefined}
@@ -880,8 +882,8 @@ export function TransmissionTab({
                 <SliderControl
                   label="Pre-load Torque"
                   value={differentials.frontPreloadNm}
-                  min={0}
-                  max={400}
+                  min={vehicleLimits?.frontPreloadNm.min ?? 0}
+                  max={vehicleLimits?.frontPreloadNm.max ?? 500}
                   step={5}
                   unit="N/m"
                   defaultValue={optActive ? defaultDifferentials.frontPreloadNm : undefined}
@@ -898,8 +900,8 @@ export function TransmissionTab({
                 <SliderControl
                   label="Final Drive Gear Ratio"
                   value={differentials.rearFinalDrive}
-                  min={1.5}
-                  max={7.5}
+                  min={vehicleLimits?.rearFinalDrive.min ?? 1.5}
+                  max={vehicleLimits?.rearFinalDrive.max ?? 7.5}
                   step={0.01}
                   unit=":1"
                   defaultValue={optActive ? defaultDifferentials.rearFinalDrive : undefined}
@@ -931,8 +933,8 @@ export function TransmissionTab({
                 <SliderControl
                   label="Pre-load Torque"
                   value={differentials.rearPreloadNm}
-                  min={0}
-                  max={400}
+                  min={vehicleLimits?.rearPreloadNm.min ?? 0}
+                  max={vehicleLimits?.rearPreloadNm.max ?? 500}
                   step={5}
                   unit="N/m"
                   defaultValue={optActive ? defaultDifferentials.rearPreloadNm : undefined}

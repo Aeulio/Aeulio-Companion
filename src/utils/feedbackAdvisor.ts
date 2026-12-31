@@ -1,5 +1,10 @@
 import { getGoalTargetBands } from '../data/presets';
 import {
+  applyVehicleLimitsToBands,
+  clampTuningPatchToLimits,
+  getVehicleLimits,
+} from '../data/vehicleLimits';
+import {
   CustomOptimizationBands,
   DragTimeMetrics,
   GoalBaselineData,
@@ -172,7 +177,11 @@ function buildCustomBandsForTune(
   setup: VehicleSetup,
   targetTune: TuningState
 ): CustomOptimizationBands {
-  const base = getGoalTargetBands(setup.goal, setup.drivetrain);
+  const vehicleLimits = getVehicleLimits(setup.carName);
+  const base = applyVehicleLimitsToBands(
+    getGoalTargetBands(setup.goal, setup.drivetrain),
+    vehicleLimits
+  );
   const { suspension: sus, alignment: aln, engine: eng, differentials: diff } = targetTune;
   const isDiesel = setup.aspiration === 'diesel';
   const isBoosted =
@@ -269,14 +278,21 @@ export function analyzeUserFeedback(
   const crossCheckNotes: string[] = [];
   let suggestedTab: FeedbackRecommendation['suggestedTab'] = 'suspension';
 
+  const vehicleLimits = getVehicleLimits(setup.carName);
+
   const setSus = (
     key: keyof TuningState['suspension'],
-    val: number,
+    rawVal: number,
     label: string,
     unit: string,
     decimals = 0
   ) => {
     if (nextSus[key] !== undefined) return;
+    const bounds = vehicleLimits?.[key as keyof typeof vehicleLimits];
+    const val =
+      bounds && typeof bounds === 'object' && 'min' in bounds && 'max' in bounds
+        ? clamp(rawVal, bounds.min, bounds.max)
+        : rawVal;
     if (Math.abs(val - sus[key]) < (decimals === 0 ? 1 : 0.004)) return;
     nextSus[key] = val;
     changes.push({
@@ -288,12 +304,17 @@ export function analyzeUserFeedback(
 
   const setAln = (
     key: keyof TuningState['alignment'],
-    val: number,
+    rawVal: number,
     label: string,
     unit: string,
     decimals = 2
   ) => {
     if (nextAln[key] !== undefined) return;
+    const bounds = vehicleLimits?.[key as keyof typeof vehicleLimits];
+    const val =
+      bounds && typeof bounds === 'object' && 'min' in bounds && 'max' in bounds
+        ? clamp(rawVal, bounds.min, bounds.max)
+        : rawVal;
     if (Math.abs(val - aln[key]) < 0.02) return;
     nextAln[key] = val;
     changes.push({
@@ -305,11 +326,13 @@ export function analyzeUserFeedback(
 
   const setDiff = (
     key: 'centerTorqueSplitPct' | 'centerPowerLockPct' | 'rearPowerLockPct' | 'rearPreloadNm',
-    val: number,
+    rawVal: number,
     label: string,
     unit: string
   ) => {
     if (nextDiff[key] !== undefined) return;
+    const bounds = vehicleLimits?.[key];
+    const val = bounds ? clamp(rawVal, bounds.min, bounds.max) : rawVal;
     if (Math.abs(val - diff[key]) < 1) return;
     nextDiff[key] = val;
     changes.push({
@@ -321,12 +344,17 @@ export function analyzeUserFeedback(
 
   const setEng = (
     key: 'targetAfr' | 'ignitionTimingDeg' | 'maxAntiLagPower' | 'decelExtraFuelPct' | 'decelSparkRetard' | 'afterfireInstantAmt' | 'boostCutBar' | 'wastegatePsi',
-    val: number,
+    rawVal: number,
     label: string,
     unit: string,
     decimals = 1
   ) => {
     if (nextEng[key] !== undefined) return;
+    const bounds = vehicleLimits?.[key as keyof typeof vehicleLimits];
+    const val =
+      bounds && typeof bounds === 'object' && 'min' in bounds && 'max' in bounds
+        ? clamp(rawVal, bounds.min, bounds.max)
+        : rawVal;
     if (Math.abs(val - eng[key]) < 0.02) return;
     nextEng[key] = val;
     changes.push({
@@ -495,7 +523,10 @@ export function analyzeUserFeedback(
     }
 
     // Module 1: Suspension & Tires (relative to user's actual sliders + car drivetrain/goal)
-    const goalBands = getGoalTargetBands(setup.goal, setup.drivetrain);
+    const goalBands = applyVehicleLimitsToBands(
+      getGoalTargetBands(setup.goal, setup.drivetrain),
+      vehicleLimits
+    );
     if (setup.goal === 'drag' || targetEt !== undefined) {
       const targetSf = clamp(roundTo(Math.max(sus.springFront * 0.94, goalBands.springFront.idealMin + 4000), 1000), goalBands.springFront.min, goalBands.springFront.max);
       const targetSr = clamp(roundTo(Math.max(sus.springRear * 1.06, Math.round(targetSf * 1.28), goalBands.springRear.idealMin + 6000), 1000), goalBands.springRear.min, goalBands.springRear.max);
@@ -1167,12 +1198,13 @@ export function analyzeUserFeedback(
     };
   }
 
-  const patch: PartialTuningPatch = {};
-  if (Object.keys(nextSus).length > 0) patch.suspension = nextSus;
-  if (Object.keys(nextAln).length > 0) patch.alignment = nextAln;
-  if (Object.keys(nextDiff).length > 0) patch.differentials = nextDiff;
-  if (Object.keys(nextEng).length > 0) patch.engine = nextEng;
-  if (Object.keys(nextTr).length > 0) patch.transmission = nextTr;
+  const rawPatch: PartialTuningPatch = {};
+  if (Object.keys(nextSus).length > 0) rawPatch.suspension = nextSus;
+  if (Object.keys(nextAln).length > 0) rawPatch.alignment = nextAln;
+  if (Object.keys(nextDiff).length > 0) rawPatch.differentials = nextDiff;
+  if (Object.keys(nextEng).length > 0) rawPatch.engine = nextEng;
+  if (Object.keys(nextTr).length > 0) rawPatch.transmission = nextTr;
+  const patch = clampTuningPatchToLimits(rawPatch, vehicleLimits);
 
   const targetTune: TuningState = {
     suspension: { ...tune.suspension, ...nextSus },

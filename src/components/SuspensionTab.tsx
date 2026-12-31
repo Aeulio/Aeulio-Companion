@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Activity, MessageCircle, RotateCcw } from 'lucide-react';
 import { getGoalTargetBands } from '../data/presets';
+import { applyVehicleLimitsToBands, getVehicleLimits } from '../data/vehicleLimits';
 import {
   GoalTargetBands,
   OptimizationState,
@@ -88,7 +89,11 @@ export function SuspensionTab({
   const { lang } = useI18n();
   const en = lang === 'en';
   const optActive = Boolean(optimization?.requested);
-  const bands = getGoalTargetBands(setup.goal, setup.drivetrain);
+  const vehicleLimits = getVehicleLimits(setup.carName);
+  const bands = applyVehicleLimitsToBands(
+    getGoalTargetBands(setup.goal, setup.drivetrain),
+    vehicleLimits
+  );
   const recBand = (key: keyof GoalTargetBands) => {
     if (!optActive) return { idealMin: undefined, idealMax: undefined };
     const custom = optimization?.customBands?.[key];
@@ -150,6 +155,11 @@ export function SuspensionTab({
               : en
                 ? 'Input your current BeamNG settings first. Ask Mechanic Buddy when you want tailored recommendations for a target.'
                 : 'Isi dulu setelan mobil kamu dari BeamNG. Kalau mau rekomendasi yang pas, chat Teman Mekanik dengan target kamu.'}
+            {vehicleLimits && (
+              <span className="ml-2 text-emerald-400/90 font-mono text-[11px]">
+                [{en ? 'Limits' : 'Batas'}: {vehicleLimits.label}]
+              </span>
+            )}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -279,8 +289,8 @@ export function SuspensionTab({
           <SliderControl
             label={en ? 'Front Anti-Roll Spring Rate' : 'Anti-Roll Spring Rate Depan'}
             value={values.arbFront}
-            min={0}
-            max={120000}
+            min={vehicleLimits?.arbFront.min ?? 0}
+            max={vehicleLimits?.arbFront.max ?? 120000}
             step={1000}
             unit="N/m"
             defaultValue={optActive ? defaults.arbFront : undefined}
@@ -352,8 +362,8 @@ export function SuspensionTab({
           <SliderControl
             label={en ? 'Front Wheel Offset' : 'Wheel Offset Depan'}
             value={values.wheelOffsetFront}
-            min={-0.08}
-            max={0.1}
+            min={vehicleLimits?.wheelOffsetFront.min ?? -0.08}
+            max={vehicleLimits?.wheelOffsetFront.max ?? 0.1}
             step={0.005}
             decimals={3}
             unit="+m"
@@ -371,8 +381,8 @@ export function SuspensionTab({
           <SliderControl
             label={en ? 'Rear Anti-Roll Spring Rate' : 'Anti-Roll Spring Rate Belakang'}
             value={values.arbRear}
-            min={0}
-            max={120000}
+            min={vehicleLimits?.arbRear.min ?? 0}
+            max={vehicleLimits?.arbRear.max ?? 120000}
             step={1000}
             unit="N/m"
             defaultValue={optActive ? defaults.arbRear : undefined}
@@ -444,8 +454,8 @@ export function SuspensionTab({
           <SliderControl
             label={en ? 'Rear Wheel Offset' : 'Wheel Offset Belakang'}
             value={values.wheelOffsetRear}
-            min={-0.08}
-            max={0.1}
+            min={vehicleLimits?.wheelOffsetRear.min ?? -0.08}
+            max={vehicleLimits?.wheelOffsetRear.max ?? 0.1}
             step={0.005}
             decimals={3}
             unit="+m"

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -394,6 +395,8 @@ export function TelemetryTab({
     resetTelemetrySession,
   } = telemetry;
 
+  const [activeAlertIdx, setActiveAlertIdx] = useState(0);
+
   const shiftLightsPct = packet.rpm / Math.max(1000, packet.maxRpm);
   const afrVal = packet.afr;
   const targetAfr = tune.engine.targetAfr;
@@ -486,6 +489,15 @@ export function TelemetryTab({
             <button
               type="button"
               aria-pressed={autoTuneEnabled}
+              title={
+                autoTuneEnabled
+                  ? en
+                    ? 'Live Auto-Tune is ON — telemetry alerts adjust sliders automatically'
+                    : 'Auto-Tune Live AKTIF — gejala telemetri akan menggeser slider otomatis'
+                  : en
+                    ? 'Live Auto-Tune is OFF — sliders only change when you click Apply Fix'
+                    : 'Auto-Tune Live NONAKTIF — slider hanya berubah saat kamu klik Apply Fix'
+              }
               onClick={() => onToggleAutoTune(!autoTuneEnabled)}
               className={`inline-flex items-center gap-1 h-7 px-2.5 text-[11px] font-semibold rounded border cursor-pointer ${
                 autoTuneEnabled
@@ -613,23 +625,71 @@ export function TelemetryTab({
         </div>
       )}
 
-      {liveAlerts.length > 0 && (
-        <div className="grid sm:grid-cols-2 gap-2" aria-label={en ? 'Live telemetry alerts' : 'Peringatan telemetry live'}>
-          {liveAlerts.slice(0, 2).map((alert) => (
-            <div
-              key={alert.id}
-              className={`flex items-start gap-2 text-xs rounded-md px-3 py-2 border ${
-                alert.severity === 'critical'
+      {(() => {
+        const safeIdx = liveAlerts.length > 0 ? activeAlertIdx % liveAlerts.length : 0;
+        const primary = liveAlerts[safeIdx] ?? null;
+        const hasAlert = primary !== null;
+        const isCritical = primary?.severity === 'critical';
+        return (
+          <div
+            aria-label={en ? 'Live telemetry alerts' : 'Peringatan telemetry live'}
+            data-testid="live-alert-strip"
+            className={`h-9 min-h-[36px] flex items-center justify-between gap-2 text-xs rounded-md px-3 border overflow-hidden transition-colors duration-200 ${
+              hasAlert
+                ? isCritical
                   ? 'bg-red-500/10 border-red-500/50 text-red-200'
                   : 'bg-amber-500/10 border-amber-500/50 text-amber-200'
-              }`}
-            >
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-              <span>{alert.message}</span>
+                : isLiveConnected
+                  ? 'bg-[#121614] border-emerald-500/25 text-emerald-300/90'
+                  : 'bg-[#121216] border-zinc-800/80 text-zinc-500'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {hasAlert ? (
+                <>
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span
+                    className="truncate"
+                    title={liveAlerts.map((a) => a.message).join(' | ')}
+                  >
+                    {primary.message}
+                  </span>
+                </>
+              ) : isLiveConnected ? (
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+                  <span className="truncate">
+                    {en ? 'All live sensors normal' : 'Semua sensor live normal'}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="w-2 h-2 rounded-full bg-zinc-600 shrink-0" aria-hidden="true" />
+                  <span className="truncate">
+                    {en
+                      ? 'No active alerts — live warnings stay locked here without shifting gauges'
+                      : 'Tidak ada peringatan aktif — notifikasi live dikunci di baris ini agar layar tidak naik-turun'}
+                  </span>
+                </>
+              )}
             </div>
-          ))}
-        </div>
-      )}
+            {liveAlerts.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setActiveAlertIdx((i) => (i + 1) % liveAlerts.length)}
+                className={`shrink-0 h-5 px-2 rounded text-[10px] font-mono font-semibold border cursor-pointer ${
+                  isCritical
+                    ? 'border-red-500/50 bg-red-500/15 text-red-200 hover:bg-red-500/25'
+                    : 'border-amber-500/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                }`}
+                title={en ? 'Cycle active alerts' : 'Lihat peringatan aktif berikutnya'}
+              >
+                {safeIdx + 1}/{liveAlerts.length}
+              </button>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ROW 1: Compact 3-Column Telemetry Matrix (Cluster | Engine & AFR | G-Force & Drivetrain) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-stretch">

@@ -1,4 +1,5 @@
 import { getGoalTargetBands } from '../data/presets';
+import { applyVehicleLimitsToBands, getVehicleLimits } from '../data/vehicleLimits';
 import {
   AutoTuneChangeItem,
   AutoTuneEvent,
@@ -110,6 +111,7 @@ export function buildObdSnapshot(
   const oilLow =
     packet.oilPressureBar !== null &&
     packet.oilPressureBar !== undefined &&
+    packet.oilPressureBar > 0 &&
     packet.rpm > 2000 &&
     packet.oilPressureBar < 1.2;
 
@@ -379,7 +381,11 @@ export function evaluateLiveAutoTune(
   const canRun = (ruleKey: string) =>
     nowMs - (lastAppliedByRule[ruleKey] ?? 0) >= cooldownMs;
 
-  const bands = getGoalTargetBands(setup.goal, setup.drivetrain);
+  const vehicleLimits = getVehicleLimits(setup.carName);
+  const bands = applyVehicleLimitsToBands(
+    getGoalTargetBands(setup.goal, setup.drivetrain),
+    vehicleLimits
+  );
   const { suspension: sus, engine: eng } = tune;
   const isEv = setup.aspiration === 'ev';
   const isBoosted =

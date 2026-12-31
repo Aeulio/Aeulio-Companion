@@ -178,7 +178,7 @@ export default function App() {
   const [settingsFocus, setSettingsFocus] = useState<SettingsSectionFocus | undefined>(undefined);
   const [settingsReturnView, setSettingsReturnView] = useState<'garage' | 'workspace'>('garage');
   const [toast, setToast] = useState<string | null>(null);
-  const [autoTuneEnabled, setAutoTuneEnabled] = useState(true);
+  const [autoTuneEnabled, setAutoTuneEnabled] = useState(false);
   const [autoTuneLogs, setAutoTuneLogs] = useState<AutoTuneEvent[]>([]);
   const [telemetryAnalyzeSeq, setTelemetryAnalyzeSeq] = useState(0);
   const mechanicInputRef = useRef<HTMLInputElement | null>(null);

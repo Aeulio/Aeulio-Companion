@@ -313,6 +313,50 @@ test('Anti-Roll Spring Rate (arbFront/arbRear) hydrates and parses BeamNG .pc ke
   assert.equal(parsed.patch.suspension?.arbRear, 25000);
 });
 
+test('Ibishu Yoru min/max profile clamps Apply Fix patches and bands accurately', async () => {
+  const { applyVehicleLimitsToBands, getVehicleLimits } = await import('../data/vehicleLimits');
+  const { getGoalTargetBands } = await import('../data/presets');
+  const { analyzeUserFeedback } = await import('./feedbackAdvisor');
+
+  const limits = getVehicleLimits('Ibishu Yoru');
+  assert.ok(limits);
+  assert.deepEqual(limits.springFront, { min: 20000, max: 120000 });
+  assert.deepEqual(limits.springRear, { min: 20000, max: 120000 });
+  assert.deepEqual(limits.bumpFront, { min: 500, max: 12500 });
+  assert.deepEqual(limits.bumpRear, { min: 500, max: 10000 });
+  assert.deepEqual(limits.arbFront, { min: 10000, max: 100000 });
+  assert.deepEqual(limits.arbRear, { min: 10000, max: 100000 });
+  assert.deepEqual(limits.wastegatePsi, { min: 0, max: 80 });
+  assert.deepEqual(limits.turboTargetRpm, { min: 0, max: 200000 });
+  assert.deepEqual(limits.rpmLimit, { min: 4000, max: 8600 });
+  assert.deepEqual(limits.rpmCutTime, { min: 0.01, max: 0.5 });
+  assert.deepEqual(limits.centerTorqueSplitPct, { min: 20, max: 80 });
+  assert.deepEqual(limits.centerPreloadNm, { min: 0, max: 250 });
+  assert.deepEqual(limits.frontPreloadNm, { min: 0, max: 500 });
+  assert.deepEqual(limits.rearPreloadNm, { min: 0, max: 500 });
+  assert.deepEqual(limits.frontFinalDrive, { min: 2, max: 6 });
+  assert.deepEqual(limits.gearRatio, { min: 0.5, max: 5 });
+
+  const dragBands = applyVehicleLimitsToBands(getGoalTargetBands('drag', 'awd'), limits);
+  assert.equal(dragBands.springFront.max, 120000);
+  assert.equal(dragBands.springRear.max, 120000);
+  assert.equal(dragBands.brakeForcePct.max, 100);
+  assert.equal(dragBands.tirePressureFront.max, 60);
+
+  const setup = makeSetup({ carName: 'Ibishu Yoru', drivetrain: 'awd', goal: 'drag' });
+  const baseTune = createDefaultPreset(setup);
+  const userTune: TuningState = {
+    ...baseTune,
+    suspension: { ...baseTune.suspension, springFront: 137000, springRear: 56000 },
+  };
+  const rec = analyzeUserFeedback('optimize for 8.5s drag', setup, userTune, 'en');
+  assert.ok((rec.patch?.suspension?.springFront ?? 0) <= 120000);
+  assert.ok((rec.patch?.suspension?.springRear ?? 0) <= 120000);
+  const rearPreview = rec.changes.find((c) => c.label === 'Rear Springs');
+  assert.ok(rearPreview && rearPreview.toText.includes('120,000'));
+});
+
+
 
 
 

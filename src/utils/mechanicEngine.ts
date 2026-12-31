@@ -1,4 +1,5 @@
 import { getGoalTargetBands } from '../data/presets';
+import { applyVehicleLimitsToBands, getVehicleLimits } from '../data/vehicleLimits';
 import {
   CustomOptimizationBands,
   GoalTargetBands,
@@ -63,7 +64,11 @@ export function evaluateMechanicAdvice(
   const fixLbl = en ? 'Apply Fix' : 'Terapkan Saran Mekanik';
   const fmt = (v: number, d = 0) => formatNum(v, d, lang);
   const advice: MechanicAdvice[] = [];
-  const baseBands = getGoalTargetBands(setup.goal, setup.drivetrain);
+  const vehicleLimits = getVehicleLimits(setup.carName);
+  const baseBands = applyVehicleLimitsToBands(
+    getGoalTargetBands(setup.goal, setup.drivetrain),
+    vehicleLimits
+  );
   const mergeBand = <K extends keyof GoalTargetBands>(key: K) => {
     const custom = customBands?.[key];
     return custom
