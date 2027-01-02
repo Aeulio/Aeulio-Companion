@@ -9,8 +9,10 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, State};
+#[cfg(desktop)]
+use tauri_plugin_updater::UpdaterExt;
 
 const OFFICIAL_LUA_SCRIPT: &str = include_str!("../resources/rls_telemetry_sender.lua");
 const MAX_PATH_INPUT_LEN: usize = 512;
@@ -914,10 +916,16 @@ fn open_beamng_lua_folder(custom_path: Option<String>) -> bool {
     false
 }
 
-const GITHUB_REPO: &str = "Aeulio/Aeulio-Companion";
-const ALLOWED_GITHUB_REPOS: [&str; 2] = ["Aeulio/Aeulio-Companion", "Aeulio/Companion-BeamNG"];
+const ALLOWED_GITHUB_REPOS: [&str; 1] = ["Aeulio/Aeulio-Companion"];
 const GITHUB_RELEASES_URL: &str = "https://github.com/Aeulio/Aeulio-Companion/releases";
-const GITHUB_LATEST_API: &str = "https://api.github.com/repos/Aeulio/Aeulio-Companion/releases/latest";
+
+#[cfg(desktop)]
+#[derive(Default)]
+struct PendingUpdateState(Mutex<Option<tauri_plugin_updater::Update>>);
+
+#[cfg(not(desktop))]
+#[derive(Default)]
+struct PendingUpdateState;
 
 #[derive(Serialize)]
 struct UpdateCheckResult {
@@ -944,8 +952,7 @@ struct UpdateCheckResult {
     commit_sha: Option<String>,
     #[serde(rename = "runNumber")]
     run_number: Option<u64>,
-    #[serde(rename = "usedGhAuth")]
-    used_gh_auth: bool,
+    signed: bool,
     message: String,
 }
 
@@ -955,159 +962,101 @@ struct InstallUpdateResult {
     message: String,
 }
 
-fn parse_semver(v: &str) -> [u64; 3] {
-    let cleaned = v.trim().trim_start_matches(|c| c == 'v' || c == 'V');
-    let core = cleaned.split('-').next().unwrap_or(cleaned);
-    let mut parts = [0u64; 3];
-    for (i, seg) in core.split('.').take(3).enumerate() {
-        parts[i] = seg.parse::<u64>().unwrap_or(0);
-    }
-    parts
+#[derive(Debug, PartialEq, Eq)]
+enum PrereleaseIdent {
+    Numeric(u64),
+    Alpha(String),
 }
 
-fn parse_release_meta(body: &str) -> (Option<String>, Option<String>, Option<u64>, Option<String>) {
-    let mut version: Option<String> = None;
-    let mut sha: Option<String> = None;
-    let mut run: Option<u64> = None;
-    let mut published: Option<String> = None;
+#[derive(Debug, PartialEq, Eq)]
+struct ParsedSemver {
+    core: [u64; 3],
+    prerelease: Vec<PrereleaseIdent>,
+}
 
-    if let Some(start_idx) = body.find("<!-- rls-meta:") {
-        let after = &body[start_idx + "<!-- rls-meta:".len()..];
-        if let Some(end_idx) = after.find("-->") {
-            let inner = after[..end_idx].trim();
-            for part in inner.split(';') {
-                if let Some((k, v)) = part.split_once('=') {
-                    let key = k.trim().to_ascii_lowercase();
-                    let val = v.trim();
-                    if val.is_empty() {
-                        continue;
-                    }
-                    match key.as_str() {
-                        "version" => version = Some(val.to_string()),
-                        "sha" => {
-                            let short: String = val.chars().take(7).collect();
-                            sha = Some(short.to_ascii_lowercase());
-                        }
-                        "run" => {
-                            if let Ok(n) = val.parse::<u64>() {
-                                if n > 0 {
-                                    run = Some(n);
-                                }
-                            }
-                        }
-                        "published" => published = Some(val.to_string()),
-                        _ => {}
-                    }
-                }
+fn parse_semver_strict(input: &str) -> Option<ParsedSemver> {
+    let cleaned = input.trim().trim_start_matches(|c| c == 'v' || c == 'V');
+    if cleaned.is_empty() {
+        return None;
+    }
+    let without_build = cleaned.split('+').next().unwrap_or(cleaned);
+    let (core_str, pre_str) = match without_build.split_once('-') {
+        Some((c, p)) => (c, Some(p)),
+        None => (without_build, None),
+    };
+
+    let core_parts: Vec<&str> = core_str.split('.').collect();
+    if core_parts.len() != 3 {
+        return None;
+    }
+    let mut core = [0u64; 3];
+    for (i, part) in core_parts.iter().enumerate() {
+        if part.is_empty() || !part.chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        core[i] = part.parse::<u64>().ok()?;
+    }
+
+    let mut prerelease = Vec::new();
+    if let Some(pre) = pre_str {
+        if pre.is_empty() {
+            return None;
+        }
+        for ident in pre.split('.') {
+            if ident.is_empty()
+                || !ident
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-')
+            {
+                return None;
+            }
+            if ident.chars().all(|c| c.is_ascii_digit()) {
+                prerelease.push(PrereleaseIdent::Numeric(ident.parse::<u64>().ok()?));
+            } else {
+                prerelease.push(PrereleaseIdent::Alpha(ident.to_string()));
             }
         }
     }
 
-    if run.is_none() {
-        if let Some(idx) = body.to_ascii_lowercase().find("run #") {
-            let rest = &body[idx + 5..];
-            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-            if let Ok(n) = digits.parse::<u64>() {
-                if n > 0 {
-                    run = Some(n);
-                }
-            }
-        }
-    }
-
-    if sha.is_none() {
-        if let Some(idx) = body.to_ascii_lowercase().find("commit `") {
-            let rest = &body[idx + 8..];
-            let hex: String = rest
-                .chars()
-                .take_while(|c| c.is_ascii_hexdigit())
-                .take(7)
-                .collect();
-            if hex.len() >= 7 {
-                sha = Some(hex.to_ascii_lowercase());
-            }
-        }
-    }
-
-    (version, sha, run, published)
+    Some(ParsedSemver { core, prerelease })
 }
 
-fn strip_release_meta(body: &str) -> String {
-    let mut out = body.to_string();
-    while let Some(start_idx) = out.find("<!-- rls-meta:") {
-        if let Some(rel_end) = out[start_idx..].find("-->") {
-            let end_idx = start_idx + rel_end + 3;
-            out.replace_range(start_idx..end_idx, "");
-        } else {
-            break;
+fn compare_prerelease(a: &[PrereleaseIdent], b: &[PrereleaseIdent]) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    match (a.is_empty(), b.is_empty()) {
+        (true, true) => return Ordering::Equal,
+        (true, false) => return Ordering::Greater,
+        (false, true) => return Ordering::Less,
+        (false, false) => {}
+    }
+
+    let len = a.len().min(b.len());
+    for i in 0..len {
+        let ord = match (&a[i], &b[i]) {
+            (PrereleaseIdent::Numeric(x), PrereleaseIdent::Numeric(y)) => x.cmp(y),
+            (PrereleaseIdent::Numeric(_), PrereleaseIdent::Alpha(_)) => Ordering::Less,
+            (PrereleaseIdent::Alpha(_), PrereleaseIdent::Numeric(_)) => Ordering::Greater,
+            (PrereleaseIdent::Alpha(x), PrereleaseIdent::Alpha(y)) => x.cmp(y),
+        };
+        if ord != Ordering::Equal {
+            return ord;
         }
     }
-    out.trim().to_string()
+    a.len().cmp(&b.len())
 }
 
-fn evaluate_update_available(
-    current_version: &str,
-    current_sha: Option<&str>,
-    current_run: Option<u64>,
-    latest_version: &str,
-    latest_sha: Option<&str>,
-    latest_run: Option<u64>,
-) -> bool {
-    let cur_sem = parse_semver(current_version);
-    let lat_sem = parse_semver(latest_version);
-    if lat_sem > cur_sem {
-        return true;
-    }
-    if lat_sem < cur_sem {
+fn is_newer_semver(current: &str, candidate: &str) -> bool {
+    let (Some(cur), Some(cand)) = (parse_semver_strict(current), parse_semver_strict(candidate))
+    else {
         return false;
-    }
-
-    let cur_r = current_run.unwrap_or(0);
-    let lat_r = latest_run.unwrap_or(0);
-    if cur_r > 0 && lat_r > cur_r {
-        return true;
-    }
-
-    if let (Some(c_sha), Some(l_sha)) = (current_sha, latest_sha) {
-        let cs: String = c_sha.trim().to_ascii_lowercase().chars().take(7).collect();
-        let ls: String = l_sha.trim().to_ascii_lowercase().chars().take(7).collect();
-        if !cs.is_empty() && !ls.is_empty() && cs != ls {
-            if cur_r > 0 && lat_r > 0 && lat_r < cur_r {
-                return false;
-            }
-            return true;
+    };
+    match cand.core.cmp(&cur.core) {
+        std::cmp::Ordering::Greater => true,
+        std::cmp::Ordering::Less => false,
+        std::cmp::Ordering::Equal => {
+            compare_prerelease(&cand.prerelease, &cur.prerelease) == std::cmp::Ordering::Greater
         }
     }
-
-    false
-}
-
-fn extract_semver_from_str(s: &str) -> Option<String> {
-    let bytes = s.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i].is_ascii_digit() {
-            let start = i;
-            let mut dots = 0;
-            let mut valid = true;
-            while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
-                if bytes[i] == b'.' {
-                    dots += 1;
-                    if i == start || bytes[i - 1] == b'.' {
-                        valid = false;
-                        break;
-                    }
-                }
-                i += 1;
-            }
-            if valid && dots == 2 && i > start && bytes[i - 1] != b'.' {
-                return Some(s[start..i].to_string());
-            }
-        } else {
-            i += 1;
-        }
-    }
-    None
 }
 
 fn is_allowed_github_url(url: &str) -> bool {
@@ -1187,446 +1136,12 @@ fn is_allowed_github_url(url: &str) -> bool {
     false
 }
 
-fn sanitize_installer_filename(name: &str) -> Option<String> {
-    let cleaned: String = name
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-        .collect();
-    if cleaned.is_empty() || cleaned.contains("..") {
-        return None;
-    }
-    let lower = cleaned.to_ascii_lowercase();
-    if lower.ends_with(".exe") || lower.ends_with(".msi") {
-        Some(cleaned)
-    } else {
-        None
-    }
-}
-
-fn pick_installer_asset(assets: &[Value]) -> Option<(String, String, String)> {
-    let pick_matching = |predicate: &dyn Fn(&str) -> bool| -> Option<(String, String, String)> {
-        for asset in assets {
-            let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            let lower = name.to_ascii_lowercase();
-            if predicate(&lower) {
-                if let Some(browser_url) = asset.get("browser_download_url").and_then(|v| v.as_str()) {
-                    let api_url = asset
-                        .get("url")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or(browser_url);
-                    return Some((name.to_string(), browser_url.to_string(), api_url.to_string()));
-                }
-            }
-        }
-        None
-    };
-
-    pick_matching(&|n| n.contains("setup") && n.ends_with(".exe"))
-        .or_else(|| pick_matching(&|n| n.ends_with(".exe")))
-        .or_else(|| pick_matching(&|n| n.ends_with(".msi")))
-}
-
-#[cfg(target_os = "windows")]
-fn try_get_gh_token() -> Option<String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let output = std::process::Command::new("gh")
-        .args(["auth", "token"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let token = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if token.is_empty() {
-        None
-    } else {
-        Some(token)
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn try_get_gh_token() -> Option<String> {
-    None
-}
-
-#[cfg(target_os = "windows")]
-fn fetch_github_json(url: &str, token: Option<&str>, en: bool) -> Result<(u16, String), String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let script = r#"
-$ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$headers = @{
-  'Accept' = 'application/vnd.github+json'
-  'User-Agent' = 'BeamNG-RLS-Mechanic-Companion'
-  'Cache-Control' = 'no-cache'
-}
-if ($env:RLS_GH_TOKEN) {
-  $headers['Authorization'] = "Bearer $($env:RLS_GH_TOKEN)"
-}
-try {
-  $resp = Invoke-WebRequest -UseBasicParsing -MaximumRedirection 10 -Uri $env:RLS_GH_URL -Headers $headers -TimeoutSec 20
-  Write-Output "STATUS:$($resp.StatusCode)"
-  Write-Output $resp.Content
-} catch {
-  $code = 0
-  if ($_.Exception.Response -and $_.Exception.Response.StatusCode) {
-    $code = [int]$_.Exception.Response.StatusCode
-  }
-  Write-Output "STATUS:$code"
-  Write-Output $_.Exception.Message
-}
-"#;
-    let mut cmd = std::process::Command::new("powershell");
-    cmd.args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .env("RLS_GH_URL", url)
-        .creation_flags(CREATE_NO_WINDOW);
-    if let Some(tok) = token {
-        cmd.env("RLS_GH_TOKEN", tok);
-    } else {
-        cmd.env_remove("RLS_GH_TOKEN");
-    }
-
-    let output = cmd.output().map_err(|e| {
-        if en {
-            format!("Failed to launch PowerShell: {}", e)
-        } else {
-            format!("PowerShell gagal dijalankan: {}", e)
-        }
-    })?;
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let mut lines = stdout.splitn(2, '\n');
-    let first = lines.next().unwrap_or("").trim();
-    let body = lines.next().unwrap_or("").trim().to_string();
-
-    if let Some(code_str) = first.strip_prefix("STATUS:") {
-        let code = code_str.trim().parse::<u16>().unwrap_or(0);
-        Ok((code, body))
-    } else {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        Err(if stderr.is_empty() {
-            if en {
-                "Invalid response while checking GitHub.".to_string()
-            } else {
-                "Respons tidak valid saat mengecek GitHub.".to_string()
-            }
-        } else {
-            stderr
-        })
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn fetch_github_json(_url: &str, _token: Option<&str>, en: bool) -> Result<(u16, String), String> {
-    Err(if en {
-        "Native update checks are only available on Windows.".to_string()
-    } else {
-        "Fitur cek update native hanya tersedia di Windows.".to_string()
-    })
-}
-
-#[cfg(target_os = "windows")]
-fn download_file_ps(url: &str, dest: &Path, token: Option<&str>, octet_stream: bool, en: bool) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let script = r#"
-$ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$headers = @{
-  'User-Agent' = 'BeamNG-RLS-Mechanic-Companion'
-}
-if ($env:RLS_GH_ACCEPT) {
-  $headers['Accept'] = $env:RLS_GH_ACCEPT
-}
-if ($env:RLS_GH_TOKEN) {
-  $headers['Authorization'] = "Bearer $($env:RLS_GH_TOKEN)"
-}
-if (Test-Path $env:RLS_OUT_FILE) {
-  Remove-Item $env:RLS_OUT_FILE -Force -ErrorAction SilentlyContinue
-}
-Invoke-WebRequest -UseBasicParsing -MaximumRedirection 10 -Uri $env:RLS_GH_URL -Headers $headers -OutFile $env:RLS_OUT_FILE -TimeoutSec 180
-"#;
-    let mut cmd = std::process::Command::new("powershell");
-    cmd.args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .env("RLS_GH_URL", url)
-        .env("RLS_OUT_FILE", dest)
-        .creation_flags(CREATE_NO_WINDOW);
-    if octet_stream {
-        cmd.env("RLS_GH_ACCEPT", "application/octet-stream");
-    } else {
-        cmd.env_remove("RLS_GH_ACCEPT");
-    }
-    if let Some(tok) = token {
-        cmd.env("RLS_GH_TOKEN", tok);
-    } else {
-        cmd.env_remove("RLS_GH_TOKEN");
-    }
-
-    let output = cmd.output().map_err(|e| {
-        if en {
-            format!("Failed to launch PowerShell: {}", e)
-        } else {
-            format!("PowerShell gagal dijalankan: {}", e)
-        }
-    })?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if stderr.is_empty() {
-            if en {
-                "Failed to download installer from GitHub.".to_string()
-            } else {
-                "Gagal mengunduh file installer dari GitHub.".to_string()
-            }
-        } else {
-            stderr
-        });
-    }
-    Ok(())
-}
-
-#[cfg(not(target_os = "windows"))]
-fn download_file_ps(_url: &str, _dest: &Path, _token: Option<&str>, _octet_stream: bool, en: bool) -> Result<(), String> {
-    Err(if en {
-        "Automatic updates are only available on Windows.".to_string()
-    } else {
-        "Instalasi otomatis hanya tersedia di Windows.".to_string()
-    })
-}
-
-fn check_github_update_blocking(
-    current_version: String,
-    current_sha: Option<String>,
-    current_run: Option<u64>,
-    en: bool,
-) -> UpdateCheckResult {
-    let mut used_gh_auth = false;
-    let api_url = format!("{}?t={}", GITHUB_LATEST_API, now_ms());
-    let mut response = fetch_github_json(&api_url, None, en);
-
-    if let Ok((code, _)) = &response {
-        if matches!(*code, 401 | 403 | 404) {
-            if let Some(tok) = try_get_gh_token() {
-                used_gh_auth = true;
-                response = fetch_github_json(&api_url, Some(&tok), en);
-            }
-        }
-    }
-
-    let (status_code, body) = match response {
-        Ok(pair) => pair,
-        Err(err) => {
-            return UpdateCheckResult {
-                status: "error".to_string(),
-                current_version,
-                latest_version: None,
-                release_name: None,
-                release_notes: None,
-                published_at: None,
-                asset_name: None,
-                asset_url: None,
-                asset_api_url: None,
-                release_page_url: Some(GITHUB_RELEASES_URL.to_string()),
-                commit_sha: None,
-                run_number: None,
-                used_gh_auth,
-                message: if en {
-                    format!("Could not connect to GitHub: {}", err)
-                } else {
-                    format!("Tidak bisa terhubung ke GitHub: {}", err)
-                },
-            };
-        }
-    };
-
-    if matches!(status_code, 401 | 403 | 404) {
-        return UpdateCheckResult {
-            status: "private_auth_required".to_string(),
-            current_version,
-            latest_version: None,
-            release_name: None,
-            release_notes: None,
-            published_at: None,
-            asset_name: None,
-            asset_url: None,
-            asset_api_url: None,
-            release_page_url: Some(GITHUB_RELEASES_URL.to_string()),
-            commit_sha: None,
-            run_number: None,
-            used_gh_auth,
-            message: if en {
-                "GitHub repo is still Private or has no GitHub Release yet. Click 'Open GitHub' to download in your browser, or run 'gh auth login' once on your Windows PC / set the repo to Public for 1-click in-app updates.".to_string()
-            } else {
-                "Repo GitHub masih Private atau belum ada GitHub Release. Klik 'Buka GitHub' untuk download lewat browser, atau jalankan 'gh auth login' sekali di PC Windows kamu / ubah repo ke Public agar download 1-klik berjalan langsung di aplikasi.".to_string()
-            },
-        };
-    }
-
-    if status_code < 200 || status_code >= 300 {
-        return UpdateCheckResult {
-            status: "error".to_string(),
-            current_version,
-            latest_version: None,
-            release_name: None,
-            release_notes: None,
-            published_at: None,
-            asset_name: None,
-            asset_url: None,
-            asset_api_url: None,
-            release_page_url: Some(GITHUB_RELEASES_URL.to_string()),
-            commit_sha: None,
-            run_number: None,
-            used_gh_auth,
-            message: if en {
-                format!("GitHub returned HTTP status {}. Please try again later.", status_code)
-            } else {
-                format!("GitHub mengembalikan status HTTP {}. Coba lagi nanti.", status_code)
-            },
-        };
-    }
-
-    let parsed: Value = match serde_json::from_str(&body) {
-        Ok(v) => v,
-        Err(_) => {
-            return UpdateCheckResult {
-                status: "error".to_string(),
-                current_version,
-                latest_version: None,
-                release_name: None,
-                release_notes: None,
-                published_at: None,
-                asset_name: None,
-                asset_url: None,
-                asset_api_url: None,
-                release_page_url: Some(GITHUB_RELEASES_URL.to_string()),
-                commit_sha: None,
-                run_number: None,
-                used_gh_auth,
-                message: if en {
-                    "Could not parse release data from GitHub.".to_string()
-                } else {
-                    "Data rilis dari GitHub tidak bisa dibaca.".to_string()
-                },
-            };
-        }
-    };
-
-    let tag_name = parsed.get("tag_name").and_then(|v| v.as_str()).unwrap_or("");
-    let release_name = parsed.get("name").and_then(|v| v.as_str()).unwrap_or(tag_name);
-    let release_notes_raw = parsed.get("body").and_then(|v| v.as_str()).unwrap_or("");
-    let (meta_ver, meta_sha, meta_run, meta_published) = parse_release_meta(release_notes_raw);
-    let release_notes = strip_release_meta(release_notes_raw);
-    let asset = parsed
-        .get("assets")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| pick_installer_asset(arr));
-    let asset_updated_at = asset.as_ref().and_then(|a| {
-        parsed
-            .get("assets")
-            .and_then(|v| v.as_array())
-            .and_then(|arr| {
-                arr.iter().find(|item| {
-                    item.get("name").and_then(|n| n.as_str()) == Some(a.0.as_str())
-                })
-            })
-            .and_then(|item| item.get("updated_at").and_then(|u| u.as_str()))
-            .map(|s| s.to_string())
-    });
-    let published_at = meta_published.or(asset_updated_at).or_else(|| {
-        parsed
-            .get("published_at")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string())
-    });
-    let release_page_url = parsed
-        .get("html_url")
-        .and_then(|v| v.as_str())
-        .unwrap_or(GITHUB_RELEASES_URL)
-        .to_string();
-
-    let latest_version = meta_ver
-        .or_else(|| extract_semver_from_str(tag_name))
-        .or_else(|| extract_semver_from_str(release_name))
-        .unwrap_or_else(|| current_version.clone());
-
-    let has_update = evaluate_update_available(
-        &current_version,
-        current_sha.as_deref(),
-        current_run,
-        &latest_version,
-        meta_sha.as_deref(),
-        meta_run,
-    );
-
-    if has_update {
-        let build_info = match (meta_run, meta_sha.as_deref()) {
-            (Some(r), Some(s)) => format!(" (build #{} · {})", r, s),
-            (None, Some(s)) => format!(" (commit {})", s),
-            (Some(r), None) => format!(" (build #{})", r),
-            (None, None) => String::new(),
-        };
-        UpdateCheckResult {
-            status: "update_available".to_string(),
-            current_version,
-            latest_version: Some(latest_version.clone()),
-            release_name: Some(release_name.to_string()),
-            release_notes: Some(release_notes),
-            published_at,
-            asset_name: asset.as_ref().map(|a| a.0.clone()),
-            asset_url: asset.as_ref().map(|a| a.1.clone()),
-            asset_api_url: asset.as_ref().map(|a| a.2.clone()),
-            release_page_url: Some(release_page_url),
-            commit_sha: meta_sha,
-            run_number: meta_run,
-            used_gh_auth,
-            message: if en {
-                format!("New update available: v{}{}", latest_version, build_info)
-            } else {
-                format!("Update baru tersedia: v{}{}", latest_version, build_info)
-            },
-        }
-    } else {
-        UpdateCheckResult {
-            status: "up_to_date".to_string(),
-            current_version: current_version.clone(),
-            latest_version: Some(latest_version),
-            release_name: Some(release_name.to_string()),
-            release_notes: Some(release_notes),
-            published_at,
-            asset_name: asset.as_ref().map(|a| a.0.clone()),
-            asset_url: asset.as_ref().map(|a| a.1.clone()),
-            asset_api_url: asset.as_ref().map(|a| a.2.clone()),
-            release_page_url: Some(release_page_url),
-            commit_sha: meta_sha,
-            run_number: meta_run,
-            used_gh_auth,
-            message: if en {
-                format!("App is already up to date (v{}).", current_version)
-            } else {
-                format!("Aplikasi sudah versi paling baru (v{}).", current_version)
-            },
-        }
-    }
-}
-
-#[tauri::command]
-async fn check_github_update(
-    current_version: String,
-    current_sha: Option<String>,
-    current_run: Option<u64>,
-    lang: Option<String>,
-) -> UpdateCheckResult {
-    let en = lang.as_deref() == Some("en");
-    tauri::async_runtime::spawn_blocking(move || {
-        check_github_update_blocking(current_version, current_sha, current_run, en)
-    })
-    .await
-    .unwrap_or_else(|e| UpdateCheckResult {
+#[cfg(desktop)]
+fn build_error_update_result(current_version: String, en: bool, detail: &str) -> UpdateCheckResult {
+    let cleaned = sanitize_error_msg(detail);
+    UpdateCheckResult {
         status: "error".to_string(),
-        current_version: String::new(),
+        current_version,
         latest_version: None,
         release_name: None,
         release_notes: None,
@@ -1637,287 +1152,287 @@ async fn check_github_update(
         release_page_url: Some(GITHUB_RELEASES_URL.to_string()),
         commit_sha: None,
         run_number: None,
-        used_gh_auth: false,
+        signed: true,
         message: if en {
-            format!("Failed to run update check: {}", e)
+            format!(
+                "Could not verify updates from GitHub ({}). You can still open Releases to download manually.",
+                cleaned
+            )
         } else {
-            format!("Gagal menjalankan pengecekan update: {}", e)
+            format!(
+                "Tidak bisa memverifikasi update dari GitHub ({}). Kamu tetap bisa membuka Releases untuk download manual.",
+                cleaned
+            )
+        },
+    }
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+async fn check_github_update(
+    app: AppHandle,
+    pending: State<'_, PendingUpdateState>,
+    current_version: String,
+    current_sha: Option<String>,
+    current_run: Option<u64>,
+    lang: Option<String>,
+) -> Result<UpdateCheckResult, String> {
+    let _ = (current_version, current_sha, current_run);
+    let en = lang.as_deref() == Some("en");
+    let app_version = app.package_info().version.to_string();
+
+    if let Ok(mut guard) = pending.0.lock() {
+        *guard = None;
+    }
+
+    let updater = match app
+        .updater_builder()
+        // Covers both check and download requests on the returned Update handle.
+        .timeout(Duration::from_secs(120))
+        .version_comparator(|current, remote| {
+            is_newer_semver(&current.to_string(), &remote.version.to_string())
+        })
+        .on_before_exit(|| {})
+        .build()
+    {
+        Ok(u) => u,
+        Err(e) => return Ok(build_error_update_result(app_version, en, &e.to_string())),
+    };
+
+    match updater.check().await {
+        Ok(Some(update)) => {
+            if !is_newer_semver(&update.current_version, &update.version) {
+                return Ok(UpdateCheckResult {
+                    status: "up_to_date".to_string(),
+                    current_version: app_version.clone(),
+                    latest_version: Some(app_version.clone()),
+                    release_name: None,
+                    release_notes: None,
+                    published_at: None,
+                    asset_name: None,
+                    asset_url: None,
+                    asset_api_url: None,
+                    release_page_url: Some(GITHUB_RELEASES_URL.to_string()),
+                    commit_sha: None,
+                    run_number: None,
+                    signed: true,
+                    message: if en {
+                        format!("App is already up to date (v{}).", app_version)
+                    } else {
+                        format!("Aplikasi sudah versi paling baru (v{}).", app_version)
+                    },
+                });
+            }
+
+            let raw_url = update.download_url.as_str();
+            if !is_allowed_github_url(raw_url) {
+                return Ok(build_error_update_result(
+                    app_version,
+                    en,
+                    "download URL is not from the official repository",
+                ));
+            }
+
+            let latest_version = update.version.to_string();
+            let current_ver = update.current_version.clone();
+            let release_notes = update.body.clone();
+            let published_at = update.date.map(|d| d.to_string());
+            let asset_name = update
+                .download_url
+                .path_segments()
+                .and_then(|mut s| s.next_back())
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string());
+            let asset_url = Some(raw_url.to_string());
+
+            if let Ok(mut guard) = pending.0.lock() {
+                *guard = Some(update);
+            }
+
+            Ok(UpdateCheckResult {
+                status: "update_available".to_string(),
+                current_version: current_ver,
+                latest_version: Some(latest_version.clone()),
+                release_name: Some(format!("v{}", latest_version)),
+                release_notes,
+                published_at,
+                asset_name,
+                asset_url,
+                asset_api_url: None,
+                release_page_url: Some(GITHUB_RELEASES_URL.to_string()),
+                commit_sha: None,
+                run_number: None,
+                signed: true,
+                message: if en {
+                    format!(
+                        "Update available: v{}. Signature will be verified before installation.",
+                        latest_version
+                    )
+                } else {
+                    format!(
+                        "Update tersedia: v{}. Tanda tangan akan diverifikasi sebelum instalasi.",
+                        latest_version
+                    )
+                },
+            })
+        }
+        Ok(None) => Ok(UpdateCheckResult {
+            status: "up_to_date".to_string(),
+            current_version: app_version.clone(),
+            latest_version: Some(app_version.clone()),
+            release_name: None,
+            release_notes: None,
+            published_at: None,
+            asset_name: None,
+            asset_url: None,
+            asset_api_url: None,
+            release_page_url: Some(GITHUB_RELEASES_URL.to_string()),
+            commit_sha: None,
+            run_number: None,
+            signed: true,
+            message: if en {
+                format!("App is already up to date (v{}).", app_version)
+            } else {
+                format!("Aplikasi sudah versi paling baru (v{}).", app_version)
+            },
+        }),
+        Err(e) => Ok(build_error_update_result(app_version, en, &e.to_string())),
+    }
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+async fn check_github_update(
+    app: AppHandle,
+    _pending: State<'_, PendingUpdateState>,
+    _current_version: String,
+    _current_sha: Option<String>,
+    _current_run: Option<u64>,
+    lang: Option<String>,
+) -> Result<UpdateCheckResult, String> {
+    let en = lang.as_deref() == Some("en");
+    let app_version = app.package_info().version.to_string();
+    Ok(UpdateCheckResult {
+        status: "error".to_string(),
+        current_version: app_version,
+        latest_version: None,
+        release_name: None,
+        release_notes: None,
+        published_at: None,
+        asset_name: None,
+        asset_url: None,
+        asset_api_url: None,
+        release_page_url: Some(GITHUB_RELEASES_URL.to_string()),
+        commit_sha: None,
+        run_number: None,
+        signed: true,
+        message: if en {
+            "Signed native updates are only available on desktop.".to_string()
+        } else {
+            "Update bertanda tangan hanya tersedia di aplikasi desktop.".to_string()
         },
     })
 }
 
-#[cfg(target_os = "windows")]
-fn spawn_silent_update_helper(installer: &Path, is_msi: bool) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-
-    let current_pid = std::process::id().to_string();
-    let current_exe = std::env::current_exe().ok();
-    let install_dir = current_exe
-        .as_ref()
-        .and_then(|p| p.parent())
-        .map(|p| p.to_path_buf());
-
-    let script = r#"
-$ErrorActionPreference = 'SilentlyContinue'
-$oldPid = 0
-[void][int]::TryParse($env:RLS_OLD_PID, [ref]$oldPid)
-$installer = $env:RLS_INSTALLER
-$exePath = $env:RLS_EXE_PATH
-$installDir = $env:RLS_INSTALL_DIR
-$isMsi = ($env:RLS_IS_MSI -eq '1')
-
-if ($oldPid -gt 0) {
-  $deadline = (Get-Date).AddSeconds(12)
-  while ((Get-Date) -lt $deadline) {
-    $proc = Get-Process -Id $oldPid -ErrorAction SilentlyContinue
-    if (-not $proc) { break }
-    Start-Sleep -Milliseconds 250
-  }
-  $still = Get-Process -Id $oldPid -ErrorAction SilentlyContinue
-  if ($still) {
-    Stop-Process -Id $oldPid -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 500
-  }
-}
-
-Start-Sleep -Milliseconds 400
-
-if ($installer -and (Test-Path -LiteralPath $installer)) {
-  Unblock-File -LiteralPath $installer -ErrorAction SilentlyContinue
-  if ($isMsi) {
-    $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', "`"$installer`"", '/qn', '/norestart') -WindowStyle Hidden -PassThru -Wait
-  } else {
-    $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = $installer
-    if ($installDir -and (Test-Path -LiteralPath $installDir)) {
-      $psi.Arguments = "/S /D=$installDir"
-    } else {
-      $psi.Arguments = "/S"
-    }
-    $psi.UseShellExecute = $true
-    $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
-    $p = [System.Diagnostics.Process]::Start($psi)
-    if ($p) {
-      $p.WaitForExit()
-    }
-  }
-  Start-Sleep -Milliseconds 700
-  try {
-    Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
-  } catch {}
-}
-
-$launchTarget = $null
-$candidates = @()
-if ($exePath) { $candidates += $exePath }
-if ($installDir) {
-  $candidates += (Join-Path $installDir 'BeamNG RLS Mechanic Companion.exe')
-}
-if ($env:LOCALAPPDATA) {
-  $candidates += (Join-Path $env:LOCALAPPDATA 'BeamNG RLS Mechanic Companion\BeamNG RLS Mechanic Companion.exe')
-  $candidates += (Join-Path $env:LOCALAPPDATA 'Programs\BeamNG RLS Mechanic Companion\BeamNG RLS Mechanic Companion.exe')
-  $candidates += (Join-Path $env:LOCALAPPDATA 'Programs\beamng-rls-mechanic-companion\BeamNG RLS Mechanic Companion.exe')
-}
-if ($env:ProgramFiles) {
-  $candidates += (Join-Path $env:ProgramFiles 'BeamNG RLS Mechanic Companion\BeamNG RLS Mechanic Companion.exe')
-}
-
-$waitDeadline = (Get-Date).AddSeconds(6)
-while (-not $launchTarget -and (Get-Date) -lt $waitDeadline) {
-  foreach ($cand in $candidates) {
-    if ($cand -and (Test-Path -LiteralPath $cand)) {
-      $launchTarget = $cand
-      break
-    }
-  }
-  if (-not $launchTarget) {
-    Start-Sleep -Milliseconds 250
-  }
-}
-
-if ($launchTarget) {
-  $wd = Split-Path -Parent $launchTarget
-  Start-Process -FilePath $launchTarget -WorkingDirectory $wd
-}
-"#;
-
-    let mut cmd = std::process::Command::new("powershell");
-    cmd.args([
-        "-NoProfile",
-        "-NonInteractive",
-        "-WindowStyle",
-        "Hidden",
-        "-Command",
-        script,
-    ])
-    .env("RLS_OLD_PID", current_pid)
-    .env("RLS_INSTALLER", installer)
-    .env("RLS_IS_MSI", if is_msi { "1" } else { "0" })
-    .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
-
-    let strip_verbatim = |p: &Path| -> String {
-        let s = p.to_string_lossy();
-        s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
-    };
-
-    if let Some(exe) = &current_exe {
-        cmd.env("RLS_EXE_PATH", strip_verbatim(exe));
-    } else {
-        cmd.env_remove("RLS_EXE_PATH");
-    }
-
-    if let Some(dir) = &install_dir {
-        cmd.env("RLS_INSTALL_DIR", strip_verbatim(dir));
-    } else {
-        cmd.env_remove("RLS_INSTALL_DIR");
-    }
-
-    cmd.spawn()
-        .map(|_| ())
-        .map_err(|e| format!("{}", e))
-}
-
+#[cfg(desktop)]
 #[tauri::command]
 async fn download_and_install_update(
-    app: AppHandle,
-    asset_url: String,
-    asset_api_url: Option<String>,
-    file_name: String,
+    pending: State<'_, PendingUpdateState>,
     lang: Option<String>,
-) -> InstallUpdateResult {
+) -> Result<InstallUpdateResult, String> {
     let en = lang.as_deref() == Some("en");
-    tauri::async_runtime::spawn_blocking(move || {
-        if !is_allowed_github_url(&asset_url) {
-            return InstallUpdateResult {
-                ok: false,
-                message: if en {
-                    "Download URL is not allowed (not from the official GitHub repository).".to_string()
-                } else {
-                    "URL download tidak diizinkan (bukan dari repo resmi GitHub).".to_string()
-                },
-            };
-        }
+    let update = match pending.0.lock() {
+        Ok(mut guard) => guard.take(),
+        Err(_) => None,
+    };
 
-        let safe_name = match sanitize_installer_filename(&file_name) {
-            Some(n) => n,
-            None => {
-                return InstallUpdateResult {
-                    ok: false,
-                    message: if en {
-                        "Invalid installer file name.".to_string()
-                    } else {
-                        "Nama file installer tidak valid.".to_string()
-                    },
-                };
-            }
-        };
-
-        let update_dir = std::env::temp_dir().join("BeamNG-RLS-Update");
-        if let Err(e) = fs::create_dir_all(&update_dir) {
-            return InstallUpdateResult {
-                ok: false,
-                message: if en {
-                    format!("Failed to create temporary update folder: {}", e)
-                } else {
-                    format!("Gagal membuat folder sementara: {}", e)
-                },
-            };
-        }
-        let dest = update_dir.join(&safe_name);
-
-        let token = try_get_gh_token();
-        let dl_res = if let (Some(tok), Some(api_url)) = (token.as_deref(), asset_api_url.as_deref()) {
-            if is_allowed_github_url(api_url) {
-                download_file_ps(api_url, &dest, Some(tok), true, en)
-                    .or_else(|_| download_file_ps(&asset_url, &dest, Some(tok), false, en))
+    let Some(update) = update else {
+        return Ok(InstallUpdateResult {
+            ok: false,
+            message: if en {
+                "No pending update is queued. Click 'Check for Updates' first.".to_string()
             } else {
-                download_file_ps(&asset_url, &dest, None, false, en)
-            }
-        } else {
-            download_file_ps(&asset_url, &dest, None, false, en)
-        };
+                "Belum ada update yang siap dipasang. Klik 'Cek Update' terlebih dahulu."
+                    .to_string()
+            },
+        });
+    };
 
-        if let Err(err) = dl_res {
-            return InstallUpdateResult {
+    if !is_newer_semver(&update.current_version, &update.version) {
+        return Ok(InstallUpdateResult {
+            ok: false,
+            message: if en {
+                "Update rejected: version downgrade or identical version is not allowed."
+                    .to_string()
+            } else {
+                "Update ditolak: downgrade versi atau versi yang sama tidak diizinkan.".to_string()
+            },
+        });
+    }
+
+    if !is_allowed_github_url(update.download_url.as_str()) {
+        return Ok(InstallUpdateResult {
+            ok: false,
+            message: if en {
+                "Update rejected: download URL is not from the official repository.".to_string()
+            } else {
+                "Update ditolak: URL download bukan dari repository resmi.".to_string()
+            },
+        });
+    }
+
+    let version_label = update.version.clone();
+    match update
+        .download_and_install(|_chunk_len, _content_len| {}, || {})
+        .await
+    {
+        Ok(()) => Ok(InstallUpdateResult {
+            ok: true,
+            message: if en {
+                format!(
+                    "Verified update v{} downloaded. Restarting to finish installation...",
+                    version_label
+                )
+            } else {
+                format!(
+                    "Update terverifikasi v{} berhasil diunduh. Aplikasi akan restart untuk memasang update...",
+                    version_label
+                )
+            },
+        }),
+        Err(e) => {
+            let cleaned = sanitize_error_msg(&e.to_string());
+            Ok(InstallUpdateResult {
                 ok: false,
                 message: if en {
-                    format!("Failed to download update: {}", err)
+                    format!(
+                        "Update verification or installation failed: {}. Check for updates again before retrying.",
+                        cleaned
+                    )
                 } else {
-                    format!("Gagal mengunduh update: {}", err)
+                    format!(
+                        "Verifikasi atau instalasi update gagal: {}. Cek update ulang sebelum mencoba lagi.",
+                        cleaned
+                    )
                 },
-            };
+            })
         }
+    }
+}
 
-        let file_size = fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
-        if file_size < 100_000 {
-            let _ = fs::remove_file(&dest);
-            return InstallUpdateResult {
-                ok: false,
-                message: if en {
-                    "Downloaded installer is incomplete or corrupted. Please try again.".to_string()
-                } else {
-                    "File installer yang terunduh tidak lengkap atau rusak. Silakan coba lagi.".to_string()
-                },
-            };
-        }
-
-        #[cfg(target_os = "windows")]
-        {
-            let is_msi = safe_name.to_ascii_lowercase().ends_with(".msi");
-            return match spawn_silent_update_helper(&dest, is_msi) {
-                Ok(()) => {
-                    thread::spawn(move || {
-                        thread::sleep(std::time::Duration::from_millis(450));
-                        app.exit(0);
-                    });
-                    InstallUpdateResult {
-                        ok: true,
-                        message: if en {
-                            format!(
-                                "Update {} downloaded. Restarting automatically to finish installation...",
-                                safe_name
-                            )
-                        } else {
-                            format!(
-                                "Update {} berhasil diunduh. Aplikasi akan restart otomatis untuk memasang update...",
-                                safe_name
-                            )
-                        },
-                    }
-                }
-                Err(e) => InstallUpdateResult {
-                    ok: false,
-                    message: if en {
-                        format!("Downloaded installer, but failed to start silent updater: {}", e)
-                    } else {
-                        format!("File terunduh, tapi gagal menjalankan updater otomatis: {}", e)
-                    },
-                },
-            };
-        }
-
-        #[cfg(not(target_os = "windows"))]
-        {
-            let _ = app;
-            InstallUpdateResult {
-                ok: false,
-                message: if en {
-                    "Automatic updates are only available on Windows.".to_string()
-                } else {
-                    "Instalasi otomatis hanya tersedia di Windows.".to_string()
-                },
-            }
-        }
-    })
-    .await
-    .unwrap_or_else(|e| InstallUpdateResult {
+#[cfg(not(desktop))]
+#[tauri::command]
+async fn download_and_install_update(
+    _pending: State<'_, PendingUpdateState>,
+    lang: Option<String>,
+) -> Result<InstallUpdateResult, String> {
+    let en = lang.as_deref() == Some("en");
+    Ok(InstallUpdateResult {
         ok: false,
         message: if en {
-            format!("Update interrupted: {}", e)
+            "Automatic updates are only available on desktop.".to_string()
         } else {
-            format!("Proses update terhenti: {}", e)
+            "Instalasi otomatis hanya tersedia di aplikasi desktop.".to_string()
         },
     })
 }
@@ -1967,7 +1482,11 @@ fn main() {
 
     tauri::Builder::default()
         .manage(udp_state)
+        .manage(PendingUpdateState::default())
         .setup(move |app| {
+            #[cfg(desktop)]
+            app.handle()
+                .plugin(tauri_plugin_updater::Builder::new().build())?;
             spawn_udp_listeners(app.handle().clone(), udp_state_setup);
             Ok(())
         })
@@ -2003,7 +1522,7 @@ mod tests {
         assert!(is_allowed_github_url(
             "https://api.github.com/repos/Aeulio/Aeulio-Companion/releases/assets/123"
         ));
-        assert!(is_allowed_github_url(
+        assert!(!is_allowed_github_url(
             "https://github.com/Aeulio/Companion-BeamNG/releases/tag/latest"
         ));
         assert!(!is_allowed_github_url(
@@ -2080,5 +1599,16 @@ mod tests {
             "local M = { ok = true }\nreturn M\n"
         );
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn is_newer_semver_enforces_strict_upgrade_and_prerelease_rules() {
+        assert!(is_newer_semver("1.1.3", "1.2.0"));
+        assert!(is_newer_semver("1.2.0-rc.1", "1.2.0"));
+        assert!(is_newer_semver("1.2.0-rc.1", "1.2.0-rc.2"));
+        assert!(!is_newer_semver("1.2.0", "1.2.0"));
+        assert!(!is_newer_semver("1.2.0", "1.1.9"));
+        assert!(!is_newer_semver("1.2.0", "1.2.0-rc.1"));
+        assert!(!is_newer_semver("1.2.0", "invalid"));
     }
 }

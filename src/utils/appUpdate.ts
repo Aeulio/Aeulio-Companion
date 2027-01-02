@@ -1,9 +1,6 @@
-export const APP_VERSION = '1.1.3';
+export const APP_VERSION = '1.2.0';
 export const GITHUB_REPO = 'Aeulio/Aeulio-Companion';
-export const ALLOWED_GITHUB_REPOS = [
-  'Aeulio/Aeulio-Companion',
-  'Aeulio/Companion-BeamNG',
-] as const;
+export const ALLOWED_GITHUB_REPOS = ['Aeulio/Aeulio-Companion'] as const;
 export const GITHUB_RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases`;
 export const GITHUB_LATEST_RELEASE_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
 
@@ -106,7 +103,7 @@ export interface UpdateCheckResult {
   releasePageUrl?: string | null;
   commitSha?: string | null;
   runNumber?: number | null;
-  usedGhAuth?: boolean;
+  signed?: boolean;
   message: string;
 }
 
@@ -127,25 +124,46 @@ export interface ReleaseMeta {
  * Mengembalikan >0 jika candidate lebih baru dari current.
  */
 export function compareSemver(current: string, candidate: string): number {
-  const parse = (v: string) =>
-    v
-      .trim()
-      .replace(/^v/i, '')
-      .split('-')[0]
-      .split('.')
-      .map((n) => {
-        const parsed = Number.parseInt(n, 10);
-        return Number.isFinite(parsed) ? parsed : 0;
-      });
+  const parse = (v: string) => {
+    const cleaned = v.trim().replace(/^v/i, '').split('+')[0];
+    const dashIdx = cleaned.indexOf('-');
+    const coreStr = dashIdx === -1 ? cleaned : cleaned.slice(0, dashIdx);
+    const preStr = dashIdx === -1 ? '' : cleaned.slice(dashIdx + 1);
+    const core = coreStr.split('.').map((n) => {
+      const parsed = Number.parseInt(n, 10);
+      return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+    });
+    const pre = preStr
+      ? preStr.split('.').filter((s) => s.length > 0)
+      : [];
+    return { core, pre };
+  };
 
   const a = parse(current);
   const b = parse(candidate);
-  const len = Math.max(a.length, b.length, 3);
+  const len = Math.max(a.core.length, b.core.length, 3);
   for (let i = 0; i < len; i++) {
-    const diff = (b[i] ?? 0) - (a[i] ?? 0);
+    const diff = (b.core[i] ?? 0) - (a.core[i] ?? 0);
     if (diff !== 0) return diff;
   }
-  return 0;
+
+  if (a.pre.length === 0 && b.pre.length === 0) return 0;
+  if (a.pre.length === 0) return -1;
+  if (b.pre.length === 0) return 1;
+
+  const preLen = Math.min(a.pre.length, b.pre.length);
+  for (let i = 0; i < preLen; i++) {
+    const pa = a.pre[i];
+    const pb = b.pre[i];
+    if (pa === pb) continue;
+    const na = /^\d+$/.test(pa);
+    const nb = /^\d+$/.test(pb);
+    if (na && nb) return Number.parseInt(pb, 10) - Number.parseInt(pa, 10);
+    if (na) return 1;
+    if (nb) return -1;
+    return pb > pa ? 1 : -1;
+  }
+  return b.pre.length - a.pre.length;
 }
 
 /**
@@ -240,22 +258,45 @@ export function extractInstallerAsset(
   assets: { name?: string; browser_download_url?: string; url?: string }[] | undefined
 ): { name: string; browserUrl: string; apiUrl: string } | null {
   if (!Array.isArray(assets) || assets.length === 0) return null;
-  const nsis = assets.find(
+  const safeAssets = assets.filter(
+    (a) =>
+      typeof a.name === 'string' &&
+      typeof a.browser_download_url === 'string' &&
+      isAllowedGithubUrl(a.browser_download_url)
+  );
+  const nsis = safeAssets.find(
     (a) => typeof a.name === 'string' && /setup.*\.exe$/i.test(a.name)
   );
-  const anyExe = assets.find(
+  const anyExe = safeAssets.find(
     (a) => typeof a.name === 'string' && /\.exe$/i.test(a.name)
   );
-  const msi = assets.find(
+  const msi = safeAssets.find(
     (a) => typeof a.name === 'string' && /\.msi$/i.test(a.name)
   );
   const picked = nsis ?? anyExe ?? msi;
   if (!picked || !picked.name || !picked.browser_download_url) return null;
+  const safeApiUrl =
+    typeof picked.url === 'string' && isAllowedGithubUrl(picked.url)
+      ? picked.url
+      : picked.browser_download_url;
   return {
     name: picked.name,
     browserUrl: picked.browser_download_url,
-    apiUrl: picked.url ?? picked.browser_download_url,
+    apiUrl: safeApiUrl,
   };
+}
+
+export function canInstallSignedDesktopUpdate(input: {
+  updateResult: UpdateCheckResult | null;
+  inDesktopApp: boolean;
+  installAttemptConsumed?: boolean;
+}): boolean {
+  return Boolean(
+    input.inDesktopApp &&
+      !input.installAttemptConsumed &&
+      input.updateResult?.status === 'update_available' &&
+      input.updateResult.signed === true
+  );
 }
 
 /**
@@ -276,6 +317,11 @@ export function localizeUpdateMessage(
           : result.runNumber
             ? ` (build #${result.runNumber})`
             : '';
+    if (result.signed === true) {
+      return en
+        ? `Update available: v${ver}${buildTag}. Signature will be verified before installation.`
+        : `Update tersedia: v${ver}${buildTag}. Tanda tangan akan diverifikasi sebelum instalasi.`;
+    }
     return en
       ? `New update available: v${ver}${buildTag}!`
       : `Update baru tersedia: v${ver}${buildTag}!`;
@@ -362,6 +408,11 @@ export async function checkGithubUpdateWeb(
       latestRun: meta.runNumber,
     });
 
+    const safeReleasePageUrl =
+      typeof data.html_url === 'string' && isAllowedGithubUrl(data.html_url)
+        ? data.html_url
+        : GITHUB_RELEASES_URL;
+
     if (evalRes.isUpdate) {
       const buildTag =
         meta.runNumber && meta.commitSha
@@ -379,9 +430,9 @@ export async function checkGithubUpdateWeb(
         releaseNotes: cleanNotes,
         publishedAt,
         assetName: asset?.name ?? null,
-        assetUrl: asset?.browserUrl ?? data.html_url ?? GITHUB_RELEASES_URL,
+        assetUrl: asset?.browserUrl ?? safeReleasePageUrl,
         assetApiUrl: asset?.apiUrl ?? null,
-        releasePageUrl: data.html_url ?? GITHUB_RELEASES_URL,
+        releasePageUrl: safeReleasePageUrl,
         commitSha: meta.commitSha,
         runNumber: meta.runNumber,
         message: en
@@ -397,7 +448,7 @@ export async function checkGithubUpdateWeb(
       releaseName: data.name ?? rawTag,
       releaseNotes: cleanNotes,
       publishedAt,
-      releasePageUrl: data.html_url ?? GITHUB_RELEASES_URL,
+      releasePageUrl: safeReleasePageUrl,
       commitSha: meta.commitSha,
       runNumber: meta.runNumber,
       message: en

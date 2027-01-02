@@ -297,9 +297,6 @@ export async function checkGithubUpdate(
 }
 
 export async function downloadAndInstallUpdate(
-  assetUrl: string,
-  assetApiUrl: string | null | undefined,
-  fileName: string,
   lang: 'en' | 'id' = 'id'
 ): Promise<InstallUpdateResult> {
   if (!isTauriRuntime()) {
@@ -314,9 +311,6 @@ export async function downloadAndInstallUpdate(
   try {
     const { invoke } = await import('@tauri-apps/api/core');
     return await invoke<InstallUpdateResult>('download_and_install_update', {
-      assetUrl,
-      assetApiUrl: assetApiUrl ?? null,
-      fileName,
       lang,
     });
   } catch (err) {

@@ -103,4 +103,76 @@ test('openExternalUrl rejects non-allowlisted URLs even outside Tauri runtime', 
     await openExternalUrl('https://github.com/Aeulio/Aeulio-Companion/%2e%2e/other/repo'),
     false
   );
+  assert.equal(
+    await openExternalUrl('https://github.com/Aeulio/Companion-BeamNG/releases/tag/latest'),
+    false
+  );
+});
+
+test('Stage 3B-1 updater config, version consistency, and legacy updater removal hold', () => {
+  const pkg = JSON.parse(readText('package.json')) as { version?: string };
+  const cargoToml = readText('src-tauri/Cargo.toml');
+  const conf = JSON.parse(readText('src-tauri/tauri.conf.json')) as {
+    version?: string;
+    identifier?: string;
+    bundle?: { createUpdaterArtifacts?: boolean; targets?: string[] };
+    plugins?: {
+      updater?: {
+        pubkey?: string;
+        endpoints?: string[];
+        requireSignedVersion?: boolean;
+        windows?: { installMode?: string };
+      };
+    };
+  };
+  const appUpdate = readText('src/utils/appUpdate.ts');
+  const rust = readText('src-tauri/src/main.rs');
+  const bridge = readText('src/utils/tauriBridge.ts');
+
+  assert.equal(pkg.version, '1.2.0');
+  assert.equal(conf.version, '1.2.0');
+  assert.match(cargoToml, /^version\s*=\s*"1\.2\.0"/m);
+  assert.match(appUpdate, /export const APP_VERSION = '1\.2\.0';/);
+  assert.equal(conf.identifier, 'com.beamngrls.mechaniccompanion');
+  assert.equal(conf.bundle?.createUpdaterArtifacts, true);
+  assert.deepEqual(conf.bundle?.targets, ['nsis', 'msi']);
+
+  const updater = conf.plugins?.updater;
+  assert.ok(updater?.pubkey && updater.pubkey.length > 0);
+  const decodedPub = Buffer.from(updater.pubkey, 'base64').toString('utf8');
+  assert.ok(decodedPub.includes('B083B72BE9DAC34D'));
+  assert.deepEqual(updater.endpoints, [
+    'https://github.com/Aeulio/Aeulio-Companion/releases/latest/download/latest.json',
+  ]);
+  assert.equal(updater.requireSignedVersion, true);
+  assert.equal(updater.windows?.installMode, 'passive');
+
+  assert.match(cargoToml, /tauri-plugin-updater\s*=\s*"2"/);
+  assert.ok(rust.includes('tauri_plugin_updater::Builder::new().build()'));
+  assert.ok(!rust.includes('try_get_gh_token'));
+  assert.ok(!rust.includes('RLS_GH_TOKEN'));
+  assert.ok(!rust.includes('Unblock-File'));
+  assert.ok(!rust.includes('spawn_silent_update_helper'));
+  assert.ok(!rust.includes('fetch_github_json'));
+  assert.ok(!rust.includes('download_file_ps'));
+  assert.ok(!appUpdate.includes('Companion-BeamNG'));
+
+  const dlSig =
+    rust.match(/#\[tauri::command\]\s*async\s+fn\s+download_and_install_update\(([\s\S]*?)\)/)?.[1] ??
+    '';
+  assert.ok(!dlSig.includes('asset_url'));
+  assert.ok(!dlSig.includes('asset_api_url'));
+  assert.ok(!dlSig.includes('file_name'));
+  assert.ok(!bridge.includes('assetApiUrl: assetApiUrl'));
+
+  assert.ok(!rust.includes('Verified signed update available'));
+  assert.ok(!rust.includes('No verified update is queued'));
+  assert.ok(rust.includes('Signature will be verified before installation.'));
+  assert.ok(rust.includes('Check for updates again before retrying.'));
+
+  const settingsPage = readText('src/components/SettingsPage.tsx');
+  assert.ok(settingsPage.includes('canInstallSignedDesktopUpdate'));
+  assert.ok(settingsPage.includes('{canInstallUpdate && ('));
+  assert.ok(settingsPage.includes('setUpdateInstallConsumed(true)'));
+  assert.ok(settingsPage.includes('setUpdateInstallConsumed(false)'));
 });

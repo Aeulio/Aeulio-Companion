@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  canInstallSignedDesktopUpdate,
   checkGithubUpdateWeb,
   compareSemver,
   evaluateUpdateAvailability,
@@ -16,7 +17,9 @@ test('compareSemver mendeteksi versi lebih baru dengan benar', () => {
   assert.ok(compareSemver('1.0.0', 'v1.0.1') > 0);
   assert.ok(compareSemver('1.2.0', '2.0.0') > 0);
   assert.equal(compareSemver('1.1.0', '1.1.0'), 0);
-  assert.equal(compareSemver('1.1.0', 'v1.1.0-rc1'), 0);
+  assert.ok(compareSemver('1.2.0-rc.1', '1.2.0') > 0);
+  assert.ok(compareSemver('1.2.0', '1.2.0-rc.1') < 0);
+  assert.ok(compareSemver('1.2.0-rc.1', '1.2.0-rc.2') > 0);
   assert.ok(compareSemver('1.2.0', '1.1.9') < 0);
 });
 
@@ -114,7 +117,18 @@ test('extractInstallerAsset memprioritaskan setup .exe, lalu .exe, lalu .msi', (
   assert.equal(extractInstallerAsset([]), null);
 });
 
-test('isAllowedGithubUrl mengizinkan repo resmi & alias lama, menolak URL asing/mirip', () => {
+test('extractInstallerAsset menolak URL non-resmi', () => {
+  const spoofed = [
+    {
+      name: 'BeamNG-RLS_1.2.0_x64-setup.exe',
+      browser_download_url: 'https://evil.example/BeamNG-RLS_1.2.0_x64-setup.exe',
+      url: 'https://evil.example/api/asset/1',
+    },
+  ];
+  assert.equal(extractInstallerAsset(spoofed), null);
+});
+
+test('isAllowedGithubUrl mengizinkan hanya repo resmi dan menolak alias lama serta URL asing', () => {
   assert.equal(
     isAllowedGithubUrl(
       'https://github.com/Aeulio/Aeulio-Companion/releases/download/latest/BeamNG.RLS.Mechanic.Companion_1.1.2_x64-setup.exe'
@@ -127,7 +141,7 @@ test('isAllowedGithubUrl mengizinkan repo resmi & alias lama, menolak URL asing/
   );
   assert.equal(
     isAllowedGithubUrl('https://github.com/Aeulio/Companion-BeamNG/releases/tag/latest'),
-    true
+    false
   );
   assert.equal(
     isAllowedGithubUrl('https://github.com/Aeulio/Aeulio-Companion-evil/releases/download/latest/app.exe'),
@@ -227,4 +241,119 @@ test('localizeUpdateMessage & checkGithubUpdateWeb mengikuti bahasa EN vs ID', a
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test('checkGithubUpdateWeb menolak html_url dan assetUrl di luar repository resmi', async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        tag_name: 'v1.2.1',
+        name: 'v1.2.1',
+        html_url: 'https://evil.example/fake-release',
+        body: '',
+        assets: [
+          {
+            name: 'BeamNG-RLS_1.2.1_x64-setup.exe',
+            browser_download_url: 'https://evil.example/malware.exe',
+          },
+        ],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    )) as typeof fetch;
+  try {
+    const res = await checkGithubUpdateWeb('1.2.0', '', 0, 'en');
+    assert.equal(res.status, 'update_available');
+    assert.equal(res.assetName, null);
+    assert.equal(res.releasePageUrl, 'https://github.com/Aeulio/Aeulio-Companion/releases');
+    assert.equal(res.assetUrl, 'https://github.com/Aeulio/Aeulio-Companion/releases');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('localizeUpdateMessage preserves pre-install signature wording for signed updates', () => {
+  const signedAvailable = {
+    status: 'update_available' as const,
+    currentVersion: '1.2.0',
+    latestVersion: '1.2.1',
+    signed: true,
+    message: 'Update available: v1.2.1. Signature will be verified before installation.',
+  };
+
+  assert.equal(
+    localizeUpdateMessage(signedAvailable, 'en'),
+    'Update available: v1.2.1. Signature will be verified before installation.'
+  );
+  assert.equal(
+    localizeUpdateMessage(signedAvailable, 'id'),
+    'Update tersedia: v1.2.1. Tanda tangan akan diverifikasi sebelum instalasi.'
+  );
+  assert.ok(!localizeUpdateMessage(signedAvailable, 'en').toLowerCase().includes('verified signed'));
+});
+
+test('canInstallSignedDesktopUpdate blocks unsigned, web, and consumed update states', () => {
+  const signedUpdate = {
+    status: 'update_available' as const,
+    currentVersion: '1.2.0',
+    latestVersion: '1.2.1',
+    signed: true,
+    message: 'Update available: v1.2.1.',
+  };
+  const unsignedUpdate = { ...signedUpdate, signed: false };
+  const missingSignedFlag = {
+    status: 'update_available' as const,
+    currentVersion: '1.2.0',
+    latestVersion: '1.2.1',
+    message: 'Update available: v1.2.1.',
+  };
+
+  assert.equal(
+    canInstallSignedDesktopUpdate({
+      updateResult: signedUpdate,
+      inDesktopApp: true,
+      installAttemptConsumed: false,
+    }),
+    true
+  );
+  assert.equal(
+    canInstallSignedDesktopUpdate({
+      updateResult: signedUpdate,
+      inDesktopApp: true,
+      installAttemptConsumed: true,
+    }),
+    false
+  );
+  assert.equal(
+    canInstallSignedDesktopUpdate({
+      updateResult: unsignedUpdate,
+      inDesktopApp: true,
+      installAttemptConsumed: false,
+    }),
+    false
+  );
+  assert.equal(
+    canInstallSignedDesktopUpdate({
+      updateResult: missingSignedFlag,
+      inDesktopApp: true,
+      installAttemptConsumed: false,
+    }),
+    false
+  );
+  assert.equal(
+    canInstallSignedDesktopUpdate({
+      updateResult: signedUpdate,
+      inDesktopApp: false,
+      installAttemptConsumed: false,
+    }),
+    false
+  );
+  assert.equal(
+    canInstallSignedDesktopUpdate({
+      updateResult: { ...signedUpdate, status: 'up_to_date' },
+      inDesktopApp: true,
+      installAttemptConsumed: false,
+    }),
+    false
+  );
 });

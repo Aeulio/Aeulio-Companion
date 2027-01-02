@@ -36,6 +36,7 @@ import {
   GITHUB_RELEASES_URL,
   GITHUB_REPO,
   UpdateCheckResult,
+  canInstallSignedDesktopUpdate,
   localizeUpdateMessage,
 } from '../utils/appUpdate';
 import { parseBeamNgPcJson } from '../utils/pcParser';
@@ -116,6 +117,7 @@ export function SettingsPage({
   // App Update state
   const [checking, setChecking] = useState(false);
   const [installing, setInstalling] = useState(false);
+  const [updateInstallConsumed, setUpdateInstallConsumed] = useState(false);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
   const [installMessage, setInstallMessage] = useState<{
     ok: boolean;
@@ -293,33 +295,38 @@ export function SettingsPage({
     URL.revokeObjectURL(url);
   };
 
+  const canInstallUpdate = canInstallSignedDesktopUpdate({
+    updateResult,
+    inDesktopApp,
+    installAttemptConsumed: updateInstallConsumed,
+  });
+
   const handleCheckUpdate = async () => {
     setChecking(true);
     setInstallMessage(null);
     const res = await checkGithubUpdate(APP_VERSION, BUILD_SHA, BUILD_RUN, lang);
+    setUpdateInstallConsumed(false);
     setUpdateResult(res);
     setChecking(false);
   };
 
   const handleInstallUpdate = async () => {
-    if (!updateResult?.assetUrl || !updateResult?.assetName) {
-      await openExternalUrl(updateResult?.releasePageUrl ?? GITHUB_RELEASES_URL);
+    if (!inDesktopApp) {
+      await openExternalUrl(updateResult?.releasePageUrl ?? updateResult?.assetUrl ?? GITHUB_RELEASES_URL);
       return;
     }
-    if (!inDesktopApp) {
-      await openExternalUrl(updateResult.releasePageUrl ?? updateResult.assetUrl);
+    if (!canInstallUpdate) {
+      if (updateResult && updateResult.signed !== true) {
+        await openExternalUrl(updateResult.releasePageUrl ?? GITHUB_RELEASES_URL);
+      }
       return;
     }
     setInstalling(true);
     setInstallMessage(null);
-    const res = await downloadAndInstallUpdate(
-      updateResult.assetUrl,
-      updateResult.assetApiUrl,
-      updateResult.assetName,
-      lang
-    );
+    const res = await downloadAndInstallUpdate(lang);
     setInstallMessage({ ok: res.ok, text: res.message });
     if (!res.ok) {
+      setUpdateInstallConsumed(true);
       setInstalling(false);
     }
   };
@@ -818,7 +825,7 @@ export function SettingsPage({
                 {t.updateModal.openReleasesBtn}
               </button>
 
-              {updateResult?.status === 'update_available' && inDesktopApp && (
+              {canInstallUpdate && (
                 <button
                   type="button"
                   disabled={installing}
@@ -917,13 +924,20 @@ export function SettingsPage({
 
           {installMessage && (
             <div
-              className={`rounded border px-3.5 py-2.5 text-xs ${
+              className={`rounded border px-3.5 py-2.5 text-xs space-y-1 ${
                 installMessage.ok
                   ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300'
                   : 'border-red-500/40 bg-red-950/30 text-red-300'
               }`}
             >
-              {installMessage.text}
+              <p>{installMessage.text}</p>
+              {!installMessage.ok && updateInstallConsumed && (
+                <p className="text-[11px] text-red-200/90">
+                  {en
+                    ? "Click 'Check Again' to refresh the update state, or open GitHub Releases to download manually."
+                    : "Klik 'Cek Ulang' untuk memuat ulang status update, atau buka GitHub Releases untuk unduh manual."}
+                </p>
+              )}
             </div>
           )}
         </section>
